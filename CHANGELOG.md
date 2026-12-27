@@ -9,5 +9,5 @@
   GitHub `gh` detection + issue/PR JSON + command builders, shell picking
   (Windows/Linux orders), minimal config parser, SSH/plugin seams.
 - Tests from Phase 1: `blood test` — 162 passed (149 upstream + 13 core).
-- Known: Windows cross-build reaches link but needs a Windows SDK host;
-  interactive window needs a desktop host (no Wayland/XCB headers here).
+- Known: Windows binary build blocked by upstream MSVC `__asm__` refusal;
+  renderer root cause fixed (hb.h include path) — see docs/ARCHITECTURE.md.

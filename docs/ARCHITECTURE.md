@@ -71,7 +71,7 @@ rebranding is a tracked later task) and adds value where upstream stops:
 Tests run from Phase 1 and on every change:
 
 ```sh
-blood check && blood test   # 162 tests: 149 upstream app + 13 core
+blood check && blood test   # 165 tests: upstream app + orbitcore (incl. panel tests)
 ```
 
 ## Roadmap
