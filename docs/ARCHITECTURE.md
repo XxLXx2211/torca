@@ -50,10 +50,13 @@ rebranding is a tracked later task) and adds value where upstream stops:
   "inline assembly keyword `__asm__` is not allowed on MSVC x86 targets".
   `blood check` and core tests pass on Windows; the app binary build is
   non-blocking in CI until upstream fixes the MSVC target.
-- **Interactive window cannot open in this dev environment** (`ui linux: built
-  without Wayland/XCB/xkbcommon headers; native window host unavailable`).
-  `--version` works; `--screenshot` needs a display host. Full UI verification
-  requires a desktop session.
+- **Interactive window / screenshot cannot run headless:** this dev host lacks
+  Wayland/XCB/xkbcommon headers and sudo; in CI the wgpu renderer builds but
+  lavapipe under xvfb/weston still cannot create the renderer surface
+  (`ui wgpu: could not build the renderer`). Upstream Blood's own CI never
+  runs `bterm --screenshot` headless — capture needs a real GPU/display.
+  The screenshot step is best-effort in CI; verified paths are monorepo wgpu
+  build + `--version`. Visual verification remains for a desktop machine.
 - Git/GitHub operations are library-complete and parser-tested; the in-app
   panels (Phase 3/4) are not yet wired into `app/chrome.blood`.
 - Upstream `apps/bterm` internal namespace/product name is still `bterm`;
