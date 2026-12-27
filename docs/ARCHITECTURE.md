@@ -50,13 +50,17 @@ rebranding is a tracked later task) and adds value where upstream stops:
   "inline assembly keyword `__asm__` is not allowed on MSVC x86 targets".
   `blood check` and core tests pass on Windows; the app binary build is
   non-blocking in CI until upstream fixes the MSVC target.
-- **Interactive window / screenshot cannot run headless:** this dev host lacks
-  Wayland/XCB/xkbcommon headers and sudo; in CI the wgpu renderer builds but
-  lavapipe under xvfb/weston still cannot create the renderer surface
-  (`ui wgpu: could not build the renderer`). Upstream Blood's own CI never
-  runs `bterm --screenshot` headless — capture needs a real GPU/display.
-  The screenshot step is best-effort in CI; verified paths are monorepo wgpu
-  build + `--version`. Visual verification remains for a desktop machine.
+- **Interactive window / screenshot: renderer cannot initialize on this dev
+  host (upstream-confirmed):** the desktop binary builds with a real window
+  host without installing anything (dev headers extracted from `.deb`s into
+  `/tmp/devroot`, monorepo build with `BLOOD_CC` wgpu wrapper) and launches
+  against the live X11 server (`DISPLAY=:1`), but wgpu reports
+  `could not build the renderer` for Torca, for upstream `bterm --demo`, and
+  for the official `ui.smoke --headless-render` alike — Vulkan devices
+  (Intel Iris Xe + llvmpipe) enumerate fine, so this is a wgpu/host surface
+  issue in this environment, not Torca code. Upstream CI also never runs the
+  screenshot headless. Visual verification remains for a working GPU stack
+  (e.g. describing the failure to upstream with the smoke repro).
 - Git/GitHub operations are library-complete and parser-tested; the in-app
   panels (Phase 3/4) are not yet wired into `app/chrome.blood`.
 - Upstream `apps/bterm` internal namespace/product name is still `bterm`;
