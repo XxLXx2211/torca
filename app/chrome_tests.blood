@@ -154,16 +154,18 @@ test "chrome setting readouts round, clamp and group values" {
 
 test "chrome height respects the inset, tab count and quick terminal" {
     let m = cht_model()
-    assert bt_chrome_bar_height(m) == 52.0
+    // Normal windows use the left rail: no top bar height at any inset or tab count.
+    assert bt_chrome_bar_height(m) == 0.0
     m.top_inset = 32.0
-    assert bt_chrome_bar_height(m) == 52.0
-    m.is_quick = true
     assert bt_chrome_bar_height(m) == 0.0
     assert ly_new_tab(mut m.ws) is .Some(_)
+    assert bt_chrome_bar_height(m) == 0.0
+    m.is_quick = true
     assert bt_chrome_bar_height(m) == 40.0
-    m.is_quick = false
+    let (ws1, _) = ly_workspace_new()
+    m.ws = move ws1
     m.top_inset = 0.0
-    assert bt_chrome_bar_height(m) == 52.0
+    assert bt_chrome_bar_height(m) == 0.0
 }
 
 test "chrome background opacity clamps, uses the glass default and recovers from NaN" {
@@ -436,7 +438,7 @@ test "split dividers emit painted quads for horizontal and vertical splits" {
     assert saw_horizontal_line
 }
 
-test "inactive tabs reveal close buttons on hover and show a separator only between idle tabs" {
+test "inactive rail tabs reveal close buttons on hover and stack vertically" {
     let m = cht_model()
     let (ws, p0) = ly_workspace_new()
     let .Some(p1) = ly_new_tab(mut ws) else { assert false; return }
@@ -454,11 +456,11 @@ test "inactive tabs reveal close buttons on hover and show a separator only betw
     let text = ui.OutlineText {}
     let _ = scene.step_with(m, mut shell, text, bt_draw_window)
 
-    // Only active tab 0 exposes Close Tab; only the boundary between idle tabs 1 and 2 draws a separator.
+    // Only active tab 0 exposes Close Tab; the rail draws no horizontal separators.
     assert count_buttons(scene, "Close Tab") == 1
-    assert count_visible_tab_separators(shell) == 1
+    assert count_visible_tab_separators(shell) == 0
 
-    let tabs_id = ui.key("bt_root").child("bt_main").child("bt_bar_wrap").child("bt_bar").child("bt_tabs")
+    let tabs_id = ui.key("bt_root").child("bt_main").child("bt_body").child("bt_tab_rail").child("rail_tabs")
     let .Some(tab1_before) = scene.rect_of(tabs_id.index(1)) else { assert false; return }
     let .Some(tab2_before) = scene.rect_of(tabs_id.index(2)) else { assert false; return }
 
@@ -474,6 +476,7 @@ test "inactive tabs reveal close buttons on hover and show a separator only betw
 
     let .Some(tab2_after) = scene.rect_of(tabs_id.index(2)) else { assert false; return }
     assert tab2_after.x == tab2_before.x
+    assert tab2_after.y > tab1_before.y
 }
 
 test "OSC 9;4 progress and OSC 22 pointer shape helpers and tab progress rendering" {
@@ -530,8 +533,8 @@ test "OSC 9;4 progress and OSC 22 pointer shape helpers and tab progress renderi
 
     let text = ui.OutlineText {}
     let main_id = ui.key("bt_root").child("bt_main")
-    let bar_wrap_id = main_id.child("bt_bar_wrap")
-    let tabs_id = bar_wrap_id.child("bt_bar").child("bt_tabs")
+    let rail_id = main_id.child("bt_body").child("bt_tab_rail")
+    let tabs_id = rail_id.child("rail_tabs")
     {
         let scene = ui.Scene.open<BtMsg>(256, m.win_w, m.win_h)
         defer scene.close()
@@ -550,7 +553,8 @@ test "OSC 9;4 progress and OSC 22 pointer shape helpers and tab progress renderi
         let .Some(t1_fill) = scene.rect_of(t1_prog_id.child("fill")) else { assert false; return }
         assert t0_prog.h == PROGRESS_BAR_HEIGHT_PT
         assert t0_prog.y + t0_prog.h == t0_rect.y + t0_rect.h
-        assert t0_row.y == t2_row.y && t0_row.h == t2_row.h
+        assert t2_row.y > t0_row.y && t0_row.h == t2_row.h
+        assert t0_rect.w == BT_TAB_RAIL_W_PT - 8.0 && t0_rect.h == BT_RAIL_PILL_H_PT
         assert t0_fill.w > 0.0
         assert t1_prog.h == PROGRESS_BAR_HEIGHT_PT
         assert t1_fill.w > 0.0
@@ -570,7 +574,7 @@ test "OSC 9;4 progress and OSC 22 pointer shape helpers and tab progress renderi
         assert m.pending_msgs[1] == .SelectTab(1)
     }
 
-    // Single-tab progress renders a 2 pt strip both without and with an integrated titlebar.
+    // Single-tab progress renders at the rail pill bottom, with or without a top inset.
     {
         let (ws1, sp0) = ly_workspace_new()
         let m1 = cht_model()
@@ -584,14 +588,15 @@ test "OSC 9;4 progress and OSC 22 pointer shape helpers and tab progress renderi
         scene.prefer(.Instant)
         let shell = ui.Window.headless(.Dark)
         let _ = scene.step_with(m1, mut shell, text, bt_draw_window)
-        // Torca: the tab bar is always visible, so single-tab progress renders in the bar.
-        let .Some(bar_rect1) = scene.rect_of(bar_wrap_id) else { assert false; return }
-        let bar_prog1_id = bar_wrap_id.child("bt_bar_bottom").child("bt_bar_prog")
-        let .Some(top_prog) = scene.rect_of(bar_prog1_id) else { assert false; return }
-        let .Some(top_fill) = scene.rect_of(bar_prog1_id.child("fill")) else { assert false; return }
-        assert bar_rect1.h == BT_TABBAR_H_PT
+        // Torca: the rail is always visible, so single-tab progress renders in its pill.
+        let .Some(pill1) = scene.rect_of(tabs_id.index(0)) else { assert false; return }
+        let pill_prog1_id = tabs_id.index(0).child("tab_prog_slot").child("tab_prog")
+        let .Some(top_prog) = scene.rect_of(pill_prog1_id) else { assert false; return }
+        let .Some(top_fill) = scene.rect_of(pill_prog1_id.child("fill")) else { assert false; return }
+        assert pill1.w == BT_TAB_RAIL_W_PT - 8.0 && pill1.h == BT_RAIL_PILL_H_PT
         assert top_prog.h == PROGRESS_BAR_HEIGHT_PT
-        assert top_fill.w == m1.win_w * 0.75
+        assert top_prog.y + top_prog.h == pill1.y + pill1.h
+        assert top_fill.w == 32.0 * 0.75
     }
     {
         let (ws2, sp1) = ly_workspace_new()
@@ -606,22 +611,21 @@ test "OSC 9;4 progress and OSC 22 pointer shape helpers and tab progress renderi
         scene.prefer(.Instant)
         let shell = ui.Window.headless(.Dark)
         let _ = scene.step_with(m2, mut shell, text, bt_draw_window)
-        let .Some(bar_rect) = scene.rect_of(bar_wrap_id) else { assert false; return }
-        let bar_prog_id = bar_wrap_id.child("bt_bar_bottom").child("bt_bar_prog")
-        let .Some(bar_prog) = scene.rect_of(bar_prog_id) else { assert false; return }
-        let .Some(bar_fill) = scene.rect_of(bar_prog_id.child("fill")) else { assert false; return }
-        let .Some(title_with) = scene.rect_of(bar_wrap_id.child("bt_bar").child("bt_title")) else { assert false; return }
-        assert bar_rect.h == BT_TABBAR_H_PT
+        let .Some(pill2) = scene.rect_of(tabs_id.index(0)) else { assert false; return }
+        let pill_prog_id = tabs_id.index(0).child("tab_prog_slot").child("tab_prog")
+        let .Some(bar_prog) = scene.rect_of(pill_prog_id) else { assert false; return }
+        let .Some(bar_fill) = scene.rect_of(pill_prog_id.child("fill")) else { assert false; return }
+        assert pill2.y >= 38.0
         assert bar_prog.h == PROGRESS_BAR_HEIGHT_PT
-        assert bar_prog.y + bar_prog.h == bar_rect.y + bar_rect.h - 0.5
-        assert bar_fill.w == m2.win_w * 0.5
+        assert bar_prog.y + bar_prog.h == pill2.y + pill2.h
+        assert bar_fill.w == 32.0 * 0.5
 
         m2.panes[0].progress = .None
         scene.invalidate()
         let _ = scene.step_with(m2, mut shell, text, bt_draw_window)
-        assert scene.rect_of(bar_prog_id) is .None
-        let .Some(title_without) = scene.rect_of(bar_wrap_id.child("bt_bar").child("bt_title")) else { assert false; return }
-        assert title_with.y == title_without.y
+        assert scene.rect_of(pill_prog_id) is .None
+        let .Some(pill2_without) = scene.rect_of(tabs_id.index(0)) else { assert false; return }
+        assert pill2.y == pill2_without.y
     }
 }
 
@@ -679,6 +683,8 @@ test "tab strip overflow windows around the active tab with chevron buttons and 
     ws.tabs[0].unread = true
     m.ws = move ws
     m.top_inset = 0.0
+    // The horizontal strip now serves only the quick terminal (normal windows use the rail).
+    m.is_quick = true
     m.win_w = 500.0 + 2.0 * CH_BAR_PAD_PT + BAR_GAP_PT + bar_metrics(m).actions_width
 
     let scene = ui.Scene.open<BtMsg>(512, m.win_w, m.win_h)
@@ -749,11 +755,10 @@ priv fn focus_ticks(shell: ui.Window) -> Vec<f32> {
     ticks
 }
 
-test "command palette button shows once in a wide bar and hides below the compact width" {
-    let actions_id = ui.key("bt_root").child("bt_main").child("bt_bar_wrap").child("bt_bar").child("bt_bar_actions")
-    let widths: [f32; 2] = [BAR_COMPACT_WIDTH_PT, BAR_COMPACT_WIDTH_PT - 1.0]
+test "rail action buttons stay visible at any width and command palette clicks reach the host" {
+    let actions_id = ui.key("bt_root").child("bt_main").child("bt_body").child("bt_tab_rail").child("rail_actions")
+    let widths: [f32; 2] = [BAR_COMPACT_WIDTH_PT, 160.0]
     for i in 0u64..widths.len() {
-        let wide = i == 0
         let m = cht_model()
         m.top_inset = BT_TABBAR_H_PT
         m.win_w = widths[i]
@@ -763,18 +768,12 @@ test "command palette button shows once in a wide bar and hides below the compac
         let shell = ui.Window.headless(.Dark)
         let _ = scene.step_with(m, mut shell, ui.OutlineText {}, bt_draw_window)
         assert count_buttons(scene, "New Tab") == 1
-        assert count_buttons(scene, "Command Palette") == (if wide { 1u64 } else { 0u64 })
-        assert count_buttons(scene, "Open Settings") == (if wide { 1u64 } else { 0u64 })
+        assert count_buttons(scene, "Command Palette") == 1
+        assert count_buttons(scene, "Open Settings") == 1
 
         let .Some(actions) = scene.rect_of(actions_id) else { assert false; return }
-        assert actions.w == (if wide { 96.0 } else { 32.0 })
-        assert actions.x + actions.w == m.win_w - CH_BAR_PAD_PT
-        let button = scene.rect_of(actions_id.child("command_palette"))
-        if !wide {
-            assert button is .None
-            continue
-        }
-        let .Some(at) = button else { assert false; return }
+        assert actions.y + actions.h <= m.win_h
+        let .Some(at) = scene.rect_of(actions_id.child("command_palette")) else { assert false; return }
         let x = at.x + at.w * 0.5
         let y = at.y + at.h * 0.5
         scene.input_with(mut m, .Down { x, y }, bt_draw_window, bt_on_msg)
@@ -784,34 +783,37 @@ test "command palette button shows once in a wide bar and hides below the compac
     }
 }
 
-test "a bar too narrow for its title drops it and keeps the actions on screen" {
+test "a window too narrow for a title keeps the full rail on screen" {
     let m = cht_model()
     m.top_inset = BT_TABBAR_H_PT
     m.win_w = 160.0
-    let bar_id = ui.key("bt_root").child("bt_main").child("bt_bar_wrap").child("bt_bar")
+    let rail_id = ui.key("bt_root").child("bt_main").child("bt_body").child("bt_tab_rail")
     let scene = ui.Scene.open<BtMsg>(128u64, m.win_w, m.win_h)
     defer scene.close()
     scene.prefer(.Instant)
     let shell = ui.Window.headless(.Dark)
     let _ = scene.step_with(m, mut shell, ui.OutlineText {}, bt_draw_window)
-    let .Some(actions) = scene.rect_of(bar_id.child("bt_bar_actions")) else { assert false; return }
-    assert scene.rect_of(bar_id.child("bt_title")) is .None
-    assert actions.x + actions.w == m.win_w - CH_BAR_PAD_PT
+    let .Some(rail) = scene.rect_of(rail_id) else { assert false; return }
+    assert rail.w == BT_TAB_RAIL_W_PT && rail.h == m.win_h
+    assert scene.rect_of(rail_id.child("rail_tabs").index(0)) is .Some(_)
+    assert scene.rect_of(rail_id.child("rail_actions").child("new_tab")) is .Some(_)
 }
 
-test "a window without a known width gives the tabs all but the drag gap" {
+test "a window without a known width still draws the fixed-width rail" {
     let m = cht_model()
     assert ly_new_tab(mut m.ws) is .Some(_)
-    let bar_id = ui.key("bt_root").child("bt_main").child("bt_bar_wrap").child("bt_bar")
+    let rail_id = ui.key("bt_root").child("bt_main").child("bt_body").child("bt_tab_rail")
     let scene = ui.Scene.open<BtMsg>(256u64, m.win_w, m.win_h)
     defer scene.close()
     scene.prefer(.Instant)
     let shell = ui.Window.headless(.Dark)
     m.win_w = 0.0
     let _ = scene.step_with(m, mut shell, ui.OutlineText {}, bt_draw_window)
-    let .Some(tabs) = scene.rect_of(bar_id.child("bt_tabs")) else { assert false; return }
-    let .Some(actions) = scene.rect_of(bar_id.child("bt_bar_actions")) else { assert false; return }
-    assert actions.x - (tabs.x + tabs.w) == BAR_GAP_PT
+    let .Some(rail) = scene.rect_of(rail_id) else { assert false; return }
+    assert rail.w == BT_TAB_RAIL_W_PT
+    assert scene.rect_of(rail_id.child("rail_tabs").index(0)) is .Some(_)
+    assert scene.rect_of(rail_id.child("rail_tabs").index(1)) is .Some(_)
+    assert scene.rect_of(rail_id.child("rail_actions").child("open_settings")) is .Some(_)
 }
 
 test "sheets and chips stay near-opaque without backdrop blur and lower fill alpha on macOS" {
@@ -950,8 +952,8 @@ test "translucent windows paint the ground once in the bar and workspace and nev
     let m = cht_model()
     m.top_inset = BT_TABBAR_H_PT
     let root = ui.Rect.new(0.0, 0.0, m.win_w, m.win_h)
-    let bar = ui.Rect.new(0.0, 0.0, m.win_w, BT_TABBAR_H_PT)
-    let workspace = ui.Rect.new(0.0, BT_TABBAR_H_PT, m.win_w, m.win_h - BT_TABBAR_H_PT)
+    let bar = ui.Rect.new(0.0, 0.0, BT_TAB_RAIL_W_PT, m.win_h)
+    let workspace = ui.Rect.new(BT_TAB_RAIL_W_PT, 0.0, m.win_w - BT_TAB_RAIL_W_PT, m.win_h)
     let scene = ui.Scene.open<BtMsg>(256u64, m.win_w, m.win_h)
     defer scene.close()
     scene.prefer(.Instant)
@@ -990,7 +992,7 @@ test "a translucent split paints the ground on both sides when both of its nodes
     assert ly_split(mut m.ws, .Horizontal) is .Some(_)
     m.ws.tabs[0].nodes.truncate(1)
     let .Split { id, .. } = m.ws.tabs[0].nodes[0] else { assert false; return }
-    let split_id = ui.key("bt_root").child("bt_main").child("bt_ws_stack").index(ly_split_raw(id) + CH_SPLIT_KEY_OFFSET)
+    let split_id = ui.key("bt_root").child("bt_main").child("bt_body").child("bt_ws_stack").index(ly_split_raw(id) + CH_SPLIT_KEY_OFFSET)
     let scene = ui.Scene.open<BtMsg>(128u64, m.win_w, m.win_h)
     defer scene.close()
     scene.prefer(.Instant)
@@ -998,19 +1000,19 @@ test "a translucent split paints the ground on both sides when both of its nodes
     let _ = scene.step_with(m, mut shell, ui.OutlineText {}, bt_draw_window)
     let .Some(first) = scene.rect_of(split_id.child("missing_first")) else { assert false; return }
     let .Some(second) = scene.rect_of(split_id.child("missing_second")) else { assert false; return }
-    assert first == ui.Rect.new(0.0, BT_TABBAR_H_PT, 400.0, m.win_h - BT_TABBAR_H_PT)
-    assert second == ui.Rect.new(401.0, BT_TABBAR_H_PT, 400.0, m.win_h - BT_TABBAR_H_PT)
+    let ws_w: f32 = 801.0 - BT_TAB_RAIL_W_PT
+    assert first == ui.Rect.new(BT_TAB_RAIL_W_PT, 0.0, (ws_w - 1.0) * 0.5, m.win_h)
+    assert second == ui.Rect.new(BT_TAB_RAIL_W_PT + (ws_w - 1.0) * 0.5 + 1.0, 0.0, (ws_w - 1.0) * 0.5, m.win_h)
     assert fill_alpha_at(shell, first) == 0.5
     assert fill_alpha_at(shell, second) == 0.5
 }
 
-test "the bar line appears for a visible split and the focus tick only when panes are not dimmed" {
+test "the focus tick appears only when split panes are not dimmed" {
     let m = cht_model()
     m.top_inset = BT_TABBAR_H_PT
     let (ws, p0) = ly_workspace_new()
     m.ws = move ws
     m.panes.push(cht_pane(p0))
-    let line = ui.Rect.new(0.0, BT_TABBAR_H_PT - HAIRLINE_PT, m.win_w, HAIRLINE_PT)
     let scene = ui.Scene.open<BtMsg>(256, m.win_w, m.win_h)
     defer scene.close()
     scene.prefer(.Instant)
@@ -1018,21 +1020,19 @@ test "the bar line appears for a visible split and the focus tick only when pane
     let text = ui.OutlineText {}
     let _ = scene.step_with(m, mut shell, text, bt_draw_window)
     assert focus_ticks(shell).is_empty()
-    assert fill_alpha_at(shell, line) == 0.0
 
     let .Some(p1) = ly_split(mut m.ws, .Horizontal) else { assert false; return }
     m.panes.push(cht_pane(p1))
     scene.invalidate()
     let _ = scene.step_with(m, mut shell, text, bt_draw_window)
     assert focus_ticks(shell).is_empty()
-    assert fill_alpha_at(shell, line) == 1.0
 
     m.cfg.unfocused_split_opacity = 1.0
     scene.invalidate()
     let _ = scene.step_with(m, mut shell, text, bt_draw_window)
     let ticks = focus_ticks(shell)
     assert ticks.len() == 1
-    assert ticks[0] > m.win_w * 0.5
+    assert ticks[0] > BT_TAB_RAIL_W_PT + (m.win_w - BT_TAB_RAIL_W_PT) * 0.5
 
     m.is_focused = false
     scene.invalidate()
@@ -1044,35 +1044,40 @@ test "the bar line appears for a visible split and the focus tick only when pane
     scene.invalidate()
     let _ = scene.step_with(m, mut shell, text, bt_draw_window)
     assert focus_ticks(shell).is_empty()
-    assert fill_alpha_at(shell, line) == 0.0
 }
 
-test "a second tab forms around the title without moving it" {
+test "a second tab forms in the rail without moving the first pill" {
     let m = cht_model()
     m.top_inset = BT_TABBAR_H_PT
     let (ws, p0) = ly_workspace_new()
     m.ws = move ws
     m.panes.push(cht_pane(p0))
     m.panes[0].title = "build"
-    let bar_id = ui.key("bt_root").child("bt_main").child("bt_bar_wrap").child("bt_bar")
+    let rail_id = ui.key("bt_root").child("bt_main").child("bt_body").child("bt_tab_rail")
+    let tabs_id = rail_id.child("rail_tabs")
     let scene = ui.Scene.open<BtMsg>(256u64, m.win_w, m.win_h)
     defer scene.close()
     scene.prefer(.Instant)
     let shell = ui.Window.headless(.Dark)
     let text = ui.OutlineText {}
     let _ = scene.step_with(m, mut shell, text, bt_draw_window)
-    let .Some(title) = scene.rect_of(bar_id.child("bt_title")) else { assert false; return }
-    assert node_text_equals(scene, bar_id.child("bt_title"), "build")
+    let .Some(pill) = scene.rect_of(tabs_id.index(0)) else { assert false; return }
+    let label0_id = tabs_id.index(0).child("tab_row").child("tab_lbl")
+    let .Some(label0) = scene.rect_of(label0_id) else { assert false; return }
+    assert label0.w > 0.0
+    assert pill.y >= BT_TABBAR_H_PT
 
     let .Some(p1) = ly_new_tab(mut m.ws) else { assert false; return }
     m.panes.push(cht_pane(p1))
     scene.invalidate()
     let _ = scene.step_with(m, mut shell, text, bt_draw_window)
-    let label_id = bar_id.child("bt_tabs").index(0).child("tab_row").child("tab_lbl")
-    let .Some(label) = scene.rect_of(label_id) else { assert false; return }
-    assert node_text_equals(scene, label_id, "build")
-    assert label.x == title.x + TAB_LABEL_LEADING_PT
-    assert (label.y - title.y).abs() < 0.01
+    let .Some(pill_after) = scene.rect_of(tabs_id.index(0)) else { assert false; return }
+    let .Some(label) = scene.rect_of(label0_id) else { assert false; return }
+    assert label.w > 0.0
+    assert pill_after.x == pill.x && pill_after.y == pill.y
+    assert label.x == label0.x && label.y == label0.y
+    let .Some(pill2) = scene.rect_of(tabs_id.index(1)) else { assert false; return }
+    assert pill2.y > pill.y && pill2.x == pill.x
 }
 
 test "the dark sheet rim carries no light effect and light sheets stay flat" {
@@ -1317,4 +1322,90 @@ test "torca github panel renders cached lines independently of git panel" {
     assert shown.contains("GitHub")
     assert shown.contains("#7 Bug [OPEN]")
     assert !m.git_open
+}
+
+test "explorer_join rejects escaping names and explorer_parent and basename walk the root" {
+    assert explorer_join("/work/proj", "file.txt") == .Some("/work/proj/file.txt")
+    assert explorer_join("/work/proj/", "file.txt") == .Some("/work/proj/file.txt")
+    assert explorer_join("/", "file.txt") == .Some("/file.txt")
+    assert explorer_join("", "file.txt") == .Some("file.txt")
+    assert explorer_join("/work/proj", "") is .None
+    assert explorer_join("/work/proj", "..") is .None
+    assert explorer_join("/work/proj", ".") is .None
+    assert explorer_join("/work/proj", "../secret") is .None
+    assert explorer_join("/work/proj", "a/b") is .None
+    assert explorer_join("/work/proj", "a\\b") is .None
+    assert explorer_join("/work/proj", "a\u{0001}b") is .None
+    assert explorer_join("/work/proj", "a\u{007F}b") is .None
+    assert explorer_parent("/a/b/c") == "/a/b"
+    assert explorer_parent("/a") == "/"
+    assert explorer_parent("/") == "/"
+    assert explorer_basename("/a/b/c") == "c"
+    assert explorer_basename("/a/b/") == "b"
+    assert explorer_basename("/") == "/"
+    assert explorer_basename("") == "Explorer"
+}
+
+test "explorer_sort orders directories first then by name" {
+    let entries: Vec<ExplorerEntry> = Vec.new<ExplorerEntry>()
+    entries.push(ExplorerEntry { name: "zeta.txt", path: "/r/zeta.txt", is_dir: false })
+    entries.push(ExplorerEntry { name: "beta", path: "/r/beta", is_dir: true })
+    entries.push(ExplorerEntry { name: "alpha.txt", path: "/r/alpha.txt", is_dir: false })
+    entries.push(ExplorerEntry { name: "alpha", path: "/r/alpha", is_dir: true })
+    let sorted = explorer_sort(entries)
+    assert sorted.len() == 4u64
+    assert sorted[0].name == "alpha" && sorted[0].is_dir
+    assert sorted[1].name == "beta" && sorted[1].is_dir
+    assert sorted[2].name == "alpha.txt" && !sorted[2].is_dir
+    assert sorted[3].name == "zeta.txt" && !sorted[3].is_dir
+}
+
+test "explorer sidebar hides when closed and renders cached entries plus the edit draft when open" {
+    let m = cht_model()
+    m.explorer_root = "/work/proj"
+    m.explorer_entries.push(ExplorerEntry { name: "src", path: "/work/proj/src", is_dir: true })
+    m.explorer_entries.push(ExplorerEntry { name: "main.blood", path: "/work/proj/main.blood", is_dir: false })
+    let body_id = ui.key("bt_root").child("bt_main").child("bt_body")
+    let explorer_id = body_id.child("bt_explorer")
+    let scene = ui.Scene.open<BtMsg>(256, m.win_w, m.win_h)
+    defer scene.close()
+    scene.prefer(.Instant)
+    let shell = ui.Window.headless(.Dark)
+    let text = ui.OutlineText {}
+    let _ = scene.step_with(m, mut shell, text, bt_draw_window)
+    assert scene.rect_of(explorer_id) is .None
+
+    m.explorer_open = true
+    scene.invalidate()
+    let _ = scene.step_with(m, mut shell, text, bt_draw_window)
+    let .Some(panel) = scene.rect_of(explorer_id) else { assert false; return }
+    assert panel.w == BT_EXPLORER_W_PT
+    assert panel.x == BT_TAB_RAIL_W_PT
+    assert node_text_equals(scene, explorer_id.child("explorer_header").child("explorer_title"), "proj")
+    let list_id = explorer_id.child("explorer_list")
+    assert node_text_equals(scene, list_id.index(0).child("explorer_name"), "src")
+    assert node_text_equals(scene, list_id.index(0).child("explorer_glyph"), "\u{25B6}")
+    assert node_text_equals(scene, list_id.index(1).child("explorer_name"), "main.blood")
+    assert node_text_equals(scene, list_id.index(1).child("explorer_glyph"), "-")
+    assert scene.rect_of(explorer_id.child("explorer_edit_row")) is .None
+
+    let .Some(row0) = scene.rect_of(list_id.index(0)) else { assert false; return }
+    scene.input_with(mut m, .Down { x: row0.x + row0.w * 0.4, y: row0.y + row0.h * 0.5 }, bt_draw_window, bt_on_msg)
+    scene.input_with(mut m, .Up { x: row0.x + row0.w * 0.4, y: row0.y + row0.h * 0.5 }, bt_draw_window, bt_on_msg)
+    assert m.pending_msgs.len() == 1
+    assert m.pending_msgs[0] == .ExplorerOpen(0)
+
+    m.explorer_edit = .Some(ExplorerEdit { target: "/work/proj/main.blood", text: "renamed.blood", create_dir: false, is_new: false })
+    scene.invalidate()
+    let _ = scene.step_with(m, mut shell, text, bt_draw_window)
+    let .Some(edit_row) = scene.rect_of(explorer_id.child("explorer_edit_row")) else { assert false; return }
+    assert edit_row.w > 0.0
+    assert node_text_equals(scene, explorer_id.child("explorer_edit_row").child("explorer_edit_text"), "renamed.blood")
+    let .Some(rename_btn) = scene.rect_of(list_id.index(1).child("explorer_rename")) else { assert false; return }
+    let rx = rename_btn.x + rename_btn.w * 0.5
+    let ry = rename_btn.y + rename_btn.h * 0.5
+    scene.input_with(mut m, .Down { x: rx, y: ry }, bt_draw_window, bt_on_msg)
+    scene.input_with(mut m, .Up { x: rx, y: ry }, bt_draw_window, bt_on_msg)
+    assert m.pending_msgs.len() == 2
+    assert m.pending_msgs[1] == .ExplorerRename(1)
 }

@@ -2890,9 +2890,11 @@ priv fn bt_apply_config_all(
 
 priv fn bt_ws_bounds(m: BtWinModel) -> LyRect {
     let bar_h: f32 = bt_chrome_bar_height(m)
-    let w: f32 = std.f32.max(1.0, if std.f32.is_finite(m.win_w) { m.win_w } else { 1.0 })
+    let left_w: f32 = bt_left_chrome_w(m)
+    let raw_w: f32 = if std.f32.is_finite(m.win_w) { m.win_w - left_w } else { 1.0 }
+    let w: f32 = std.f32.max(1.0, raw_w)
     let h: f32 = std.f32.max(1.0, (if std.f32.is_finite(m.win_h) { m.win_h } else { 1.0 }) - bar_h)
-    LyRect { x: 0.0, y: bar_h, w, h }
+    LyRect { x: left_w, y: bar_h, w, h }
 }
 
 priv fn bt_sync_native_title(mut win: BtWin) needs { ui.WindowHost } {
@@ -3264,7 +3266,9 @@ priv fn bt_open_window(
 ) -> Option<u64> needs { ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.Log, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup } {
     let (theme, _, is_dark) = bt_resolve_active_theme(app.cfg, app.theme_override)
     let top_inset: f32 = if is_quick { 0.0 } else { dm_top_inset_pt(app.platform, app.is_headless) }
-    let init_bar_h: f32 = if !is_quick && top_inset > 0.0 { BT_TABBAR_H_PT } else { 0.0 }
+    // Normal windows use the left rail (side width, no top bar height); quick terminals
+    // keep their top tab bar only when they show more than one tab.
+    let init_bar_h: f32 = 0.0
     let defaults: ui.terminal.CellMetrics = ui.terminal.CellMetrics.default_mono()
     let win_w: f32 = cols.to_f32() * defaults.cell_w + (defaults.pad_x + app.cfg.padding_x) * 2.0
     let win_h: f32 = rows.to_f32() * defaults.cell_h + (defaults.pad_y + app.cfg.padding_y) * 2.0 + init_bar_h
@@ -4247,6 +4251,184 @@ priv fn bt_toggle_github_panel_refresh(mut app: BtApp, win_id: u64) needs { std.
     }
 }
 
+/// Lists `explorer_root` (falling back to the focused pane cwd) into the cached entries,
+/// directories first. The only filesystem read the explorer performs; draw stays pure.
+priv fn bt_explorer_refresh(mut app: BtApp, win_id: u64, now_ns: u64) needs { std.sys.Fs } {
+    let .Some(wi) = bt_find_win_idx(app.wins.view_of(), win_id) else { return }
+    if app.wins[wi].model.explorer_root.is_empty() {
+        app.wins[wi].model.explorer_root = bt_focused_cwd(app, win_id)
+    }
+    let root: str = app.wins[wi].model.explorer_root.clone()
+    let entries: Vec<ExplorerEntry> = Vec.new<ExplorerEntry>()
+    let failed: bool = false
+    try {
+        let listed: Vec<std.sys.DirEntry> = std.sys.Fs.list(root.clone())?
+        let i: u64 = 0u64
+        while i < listed.len() {
+            let name: str = listed[i].name.clone()
+            let path: str = explorer_join(root, name.clone()) ?? name.clone()
+            entries.push(ExplorerEntry { name, path, is_dir: listed[i].kind == std.sys.FileKind.Dir })
+            i += 1u64
+        }
+    } catch {
+        std.sys.IoError { .. } => { failed = true }
+    }
+    app.wins[wi].model.explorer_entries = explorer_sort(entries)
+    app.wins[wi].model.dirty = true
+    if failed {
+        bt_set_toast(mut app, win_id, "Could not list explorer folder", now_ns)
+    }
+}
+
+priv fn bt_toggle_explorer(mut app: BtApp, win_id: u64, now_ns: u64) needs { std.sys.Fs } {
+    let .Some(wi) = bt_find_win_idx(app.wins.view_of(), win_id) else { return }
+    if app.wins[wi].model.explorer_open {
+        app.wins[wi].model.explorer_open = false
+        app.wins[wi].model.explorer_edit = .None
+        app.wins[wi].model.dirty = true
+        return
+    }
+    app.wins[wi].model.explorer_open = true
+    if app.wins[wi].model.explorer_root.is_empty() {
+        app.wins[wi].model.explorer_root = bt_focused_cwd(app, win_id)
+    }
+    bt_explorer_refresh(mut app, win_id, now_ns)
+}
+
+priv fn bt_explorer_up(mut app: BtApp, win_id: u64, now_ns: u64) needs { std.sys.Fs } {
+    let .Some(wi) = bt_find_win_idx(app.wins.view_of(), win_id) else { return }
+    app.wins[wi].model.explorer_root = explorer_parent(app.wins[wi].model.explorer_root.clone())
+    bt_explorer_refresh(mut app, win_id, now_ns)
+}
+
+priv fn bt_explorer_open(mut app: BtApp, win_id: u64, idx: u64, now_ns: u64) needs { std.sys.Fs } {
+    let .Some(wi) = bt_find_win_idx(app.wins.view_of(), win_id) else { return }
+    if idx >= app.wins[wi].model.explorer_entries.len() { return }
+    let is_dir: bool = app.wins[wi].model.explorer_entries[idx].is_dir
+    let path: str = app.wins[wi].model.explorer_entries[idx].path.clone()
+    if is_dir {
+        app.wins[wi].model.explorer_root = path
+        bt_explorer_refresh(mut app, win_id, now_ns)
+    } else {
+        bt_set_toast(mut app, win_id, "File ${path}", now_ns)
+    }
+}
+
+priv fn bt_explorer_begin_rename(mut app: BtApp, win_id: u64, idx: u64) {
+    let .Some(wi) = bt_find_win_idx(app.wins.view_of(), win_id) else { return }
+    if idx >= app.wins[wi].model.explorer_entries.len() { return }
+    let entry = app.wins[wi].model.explorer_entries[idx]
+    app.wins[wi].model.explorer_edit = .Some(ExplorerEdit {
+        target: entry.path.clone(), text: entry.name.clone(), create_dir: entry.is_dir, is_new: false,
+    })
+    app.wins[wi].model.dirty = true
+}
+
+priv fn bt_explorer_begin_new(mut app: BtApp, win_id: u64, create_dir: bool) {
+    let .Some(wi) = bt_find_win_idx(app.wins.view_of(), win_id) else { return }
+    app.wins[wi].model.explorer_edit = .Some(ExplorerEdit {
+        target: "", text: "", create_dir, is_new: true,
+    })
+    app.wins[wi].model.dirty = true
+}
+
+priv fn bt_explorer_delete(mut app: BtApp, win_id: u64, idx: u64, now_ns: u64) needs { std.sys.Fs } {
+    let .Some(wi) = bt_find_win_idx(app.wins.view_of(), win_id) else { return }
+    if idx >= app.wins[wi].model.explorer_entries.len() { return }
+    let entry = app.wins[wi].model.explorer_entries[idx]
+    let path: str = entry.path.clone()
+    if entry.is_dir {
+        let nonempty: bool = false
+        let listed_ok: bool = false
+        try {
+            let listed: Vec<std.sys.DirEntry> = std.sys.Fs.list(path.clone())?
+            nonempty = listed.len() > 0u64
+            listed_ok = true
+        } catch {
+            std.sys.IoError { .. } => {}
+        }
+        if !listed_ok {
+            bt_set_toast(mut app, win_id, "Could not inspect folder", now_ns)
+            return
+        }
+        if nonempty {
+            bt_set_toast(mut app, win_id, "Folder not empty", now_ns)
+            return
+        }
+    }
+    let ok: bool = false
+    try {
+        std.sys.Fs.remove(path.clone())?
+        ok = true
+    } catch {
+        std.sys.IoError { .. } => {}
+    }
+    if !ok {
+        bt_set_toast(mut app, win_id, "Could not delete entry", now_ns)
+        return
+    }
+    bt_explorer_refresh(mut app, win_id, now_ns)
+}
+
+/// Commits the pending explorer edit. New names go through `explorer_join` (which rejects
+/// separators/`..`/controls), so every write stays directly under `explorer_root`.
+priv fn bt_explorer_edit_commit(mut app: BtApp, win_id: u64, now_ns: u64) needs { std.sys.Fs } {
+    let .Some(wi) = bt_find_win_idx(app.wins.view_of(), win_id) else { return }
+    let prev: Option<ExplorerEdit> = std.mem.replace(mut app.wins[wi].model.explorer_edit, .None)
+    let .Some(edit) = prev else { return }
+    let root: str = app.wins[wi].model.explorer_root.clone()
+    let .Some(dest) = explorer_join(root, edit.text.clone()) else {
+        bt_set_toast(mut app, win_id, "Invalid name", now_ns)
+        app.wins[wi].model.explorer_edit = .Some(edit)
+        app.wins[wi].model.dirty = true
+        return
+    }
+    if edit.is_new {
+        let exists: bool = false
+        let checked: bool = false
+        try {
+            exists = std.sys.Fs.exists(dest.clone())?
+            checked = true
+        } catch {
+            std.sys.IoError { .. } => {}
+        }
+        if !checked {
+            bt_set_toast(mut app, win_id, "Could not create entry", now_ns)
+            app.wins[wi].model.explorer_edit = .Some(edit)
+            app.wins[wi].model.dirty = true
+            return
+        }
+        if exists {
+            bt_set_toast(mut app, win_id, "Already exists", now_ns)
+            app.wins[wi].model.explorer_edit = .Some(edit)
+            app.wins[wi].model.dirty = true
+            return
+        }
+    }
+    let ok: bool = false
+    try {
+        if edit.is_new {
+            if edit.create_dir {
+                std.sys.Fs.make_dir_all(dest.clone())?
+            } else {
+                std.sys.write_text(dest.clone(), "")?
+            }
+        } else {
+            std.sys.Fs.rename(edit.target.clone(), dest.clone())?
+        }
+        ok = true
+    } catch {
+        std.sys.IoError { .. } => {}
+    }
+    if !ok {
+        bt_set_toast(mut app, win_id, "Could not create entry", now_ns)
+        app.wins[wi].model.explorer_edit = .Some(edit)
+        app.wins[wi].model.dirty = true
+        return
+    }
+    bt_explorer_refresh(mut app, win_id, now_ns)
+}
+
 priv fn bt_git_stage_all(mut app: BtApp, win_id: u64) needs { std.sys.Process } {
     if bt_find_win_idx(app.wins.view_of(), win_id) is .Some(wi) {
         let cwd: str = bt_focused_cwd(app, win_id)
@@ -4603,6 +4785,10 @@ priv fn bt_exec_action(
         }
         .ToggleGitPanel => bt_toggle_git_panel(mut app, win_id),
         .ToggleGitHubPanel => bt_toggle_github_panel(mut app, win_id),
+        .ToggleExplorer => {
+            bt_toggle_explorer(mut app, win_id, now_ns)
+            bt_sync_window_layout(mut app, win_id, mux, now_ns, false)
+        }
         .OpenFind => {
             if bt_find_win_idx(app.wins.view_of(), win_id) is .Some(wi) {
                 bt_clear_pending_clipboard_if_overlay(mut app, wi)
@@ -4672,6 +4858,20 @@ priv fn bt_handle_msg(
         .OpenPalette => bt_exec_action(mut app, win_id, BtAction.OpenPalette, mux, now_ns),
         .GitRefresh => bt_toggle_git_panel_refresh(mut app, win_id),
         .GhRefresh => bt_toggle_github_panel_refresh(mut app, win_id),
+        .ExplorerRefresh => bt_explorer_refresh(mut app, win_id, now_ns),
+        .ExplorerUp => bt_explorer_up(mut app, win_id, now_ns),
+        .ExplorerOpen(idx) => bt_explorer_open(mut app, win_id, idx, now_ns),
+        .ExplorerNewFile => bt_explorer_begin_new(mut app, win_id, false),
+        .ExplorerNewDir => bt_explorer_begin_new(mut app, win_id, true),
+        .ExplorerRename(idx) => bt_explorer_begin_rename(mut app, win_id, idx),
+        .ExplorerDelete(idx) => bt_explorer_delete(mut app, win_id, idx, now_ns),
+        .ExplorerEditCommit => bt_explorer_edit_commit(mut app, win_id, now_ns),
+        .ExplorerEditCancel => {
+            if bt_find_win_idx(app.wins.view_of(), win_id) is .Some(wi) {
+                app.wins[wi].model.explorer_edit = .None
+                app.wins[wi].model.dirty = true
+            }
+        }
         .GitStageAll => bt_git_stage_all(mut app, win_id),
         .CloseOverlay => {
             if bt_find_win_idx(app.wins.view_of(), win_id) is .Some(wi) {
@@ -5493,6 +5693,62 @@ priv fn bt_handle_host_event(
         bt_handle_overlay_event(mut app, win_id, ev, ime_text, mux, now_ns)
         return true
     }
+    // Explorer rename/new-name editing captures text keys (palette pattern) only while an
+    // edit is active; every other chord (e.g. ToggleExplorer) falls through below.
+    if app.wins[wi].model.explorer_edit is .Some(_) {
+        if ev.kind == ui.engine.EV_KEY {
+            if ev.a == ui.engine.HOST_KEY_ESCAPE {
+                app.wins[wi].model.explorer_edit = .None
+                app.wins[wi].model.dirty = true
+                return true
+            }
+            if ev.a == ui.engine.HOST_KEY_ENTER && (ev.mods & ui.engine.MOD_REPEAT) == 0u32 {
+                bt_handle_msg(mut app, win_id, BtMsg.ExplorerEditCommit, mux, now_ns)
+                return true
+            }
+            if ev.a == ui.engine.HOST_KEY_BACKSPACE {
+                let prev: Option<ExplorerEdit> = std.mem.replace(mut app.wins[wi].model.explorer_edit, .None)
+                if prev is .Some(edit) {
+                    let next_text: str = bt_pop_utf8_scalar(edit.text.clone())
+                    app.wins[wi].model.explorer_edit = .Some(ExplorerEdit {
+                        target: edit.target.clone(), text: next_text, create_dir: edit.create_dir, is_new: edit.is_new,
+                    })
+                }
+                app.wins[wi].model.dirty = true
+                return true
+            }
+        }
+        if ev.kind == ui.engine.EV_TEXT {
+            let mods: vt.KeyMods = ui.terminal.mods_from_host_for(ev.mods, app.platform)
+            if !mods.ctrl && !mods.super_key
+                && ev.b >= 32i32 && ev.b != 127i32
+                && !(ev.b >= 0xD800i32 && ev.b <= 0xDFFFi32)
+                && !(ev.b >= 0xF700i32 && ev.b <= 0xF8FFi32)
+                && ev.b <= 0x10FFFFi32
+            {
+                let prev: Option<ExplorerEdit> = std.mem.replace(mut app.wins[wi].model.explorer_edit, .None)
+                if prev is .Some(edit) {
+                    let merged: str = bt_sanitize_single_line(std.text.concat(edit.text.clone(), std.text.from_scalar(ev.b.to_u32())), 256u64)
+                    app.wins[wi].model.explorer_edit = .Some(ExplorerEdit {
+                        target: edit.target.clone(), text: merged, create_dir: edit.create_dir, is_new: edit.is_new,
+                    })
+                }
+                app.wins[wi].model.dirty = true
+            }
+            return true
+        }
+        if ev.kind == ui.engine.EV_COMMIT && ime_text.len() > 0u64 {
+            let prev: Option<ExplorerEdit> = std.mem.replace(mut app.wins[wi].model.explorer_edit, .None)
+            if prev is .Some(edit) {
+                let merged: str = bt_sanitize_single_line(std.text.concat(edit.text.clone(), ime_text.clone()), 256u64)
+                app.wins[wi].model.explorer_edit = .Some(ExplorerEdit {
+                    target: edit.target.clone(), text: merged, create_dir: edit.create_dir, is_new: edit.is_new,
+                })
+            }
+            app.wins[wi].model.dirty = true
+            return true
+        }
+    }
     let bar_h: f32 = bt_chrome_bar_height(app.wins[wi].model)
     if ev.kind == ui.engine.EV_KEY || ev.kind == ui.engine.EV_TEXT {
         match km_match_event_full(app.keymap, ev, app.platform) {
@@ -5552,6 +5808,23 @@ priv fn bt_handle_host_event(
             if (app.wins[wi].pane_buttons_down & btn_bit) == 0u8 {
                 app.wins[wi].chrome_buttons_down = app.wins[wi].chrome_buttons_down | btn_bit
             }
+            return true
+        }
+        let left_w_down: f32 = bt_left_chrome_w(app.wins[wi].model)
+        if left_w_down > 0.0 && px < left_w_down {
+            if (app.wins[wi].pane_buttons_down & btn_bit) != 0u8 {
+                bt_clear_win_pointer_state(mut app.wins[wi])
+            }
+            if !is_left {
+                app.wins[wi].chrome_buttons_down = app.wins[wi].chrome_buttons_down | btn_bit
+                return true
+            }
+            app.wins[wi].chrome_buttons_down = app.wins[wi].chrome_buttons_down & inv_bit
+            app.wins[wi].bar_press_active = true
+            app.wins[wi].last_ptr_in_bar = true
+            let _ = bt_scene_input(mut app.wins[wi], ev, px, py)
+            app.wins[wi].model.dirty = true
+            bt_drain_win_msgs(mut app, win_id, mux, now_ns)
             return true
         }
         if bar_h > 0.0 && py < bar_h {
@@ -5649,14 +5922,15 @@ priv fn bt_handle_host_event(
             }
         }
         let in_bar: bool = bar_h > 0.0 && py < bar_h
+        let in_left: bool = px < bt_left_chrome_w(app.wins[wi].model)
         let bar_pressed: bool = app.wins[wi].bar_press_active
-        if in_bar || bar_pressed || app.wins[wi].last_ptr_in_bar {
-            app.wins[wi].last_ptr_in_bar = in_bar
+        if in_bar || in_left || bar_pressed || app.wins[wi].last_ptr_in_bar {
+            app.wins[wi].last_ptr_in_bar = in_bar || in_left
             let _ = bt_scene_input(mut app.wins[wi], ev, px, py)
             app.wins[wi].model.dirty = true
             bt_drain_win_msgs(mut app, win_id, mux, now_ns)
         }
-        if !in_bar && !bar_pressed {
+        if !in_left && !in_bar && !bar_pressed {
             if bt_find_win_idx(app.wins.view_of(), win_id) is .Some(wi2) {
                 if !app.wins[wi2].bar_press_active && (app.wins[wi2].model.overlay is BtOverlay.None) {
                     let bounds: LyRect = bt_ws_bounds(app.wins[wi2].model)
@@ -5732,6 +6006,12 @@ priv fn bt_handle_host_event(
     if ev.kind == ui.engine.EV_SCROLL {
         let px: f32 = app.wins[wi].pointer_x
         let py: f32 = app.wins[wi].pointer_y
+        if app.wins[wi].has_ptr && px < bt_left_chrome_w(app.wins[wi].model) {
+            let _ = bt_scene_input(mut app.wins[wi], ev, px, py)
+            app.wins[wi].model.dirty = true
+            bt_drain_win_msgs(mut app, win_id, mux, now_ns)
+            return true
+        }
         if !app.wins[wi].has_ptr || py >= bar_h {
             let bounds: LyRect = bt_ws_bounds(app.wins[wi].model)
             let res: LyLayoutResult = ly_compute_rects(app.wins[wi].model.ws, bounds, BT_DIVIDER_PT)

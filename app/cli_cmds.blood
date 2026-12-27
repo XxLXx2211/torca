@@ -230,6 +230,7 @@ priv fn bt_action_name(action: BtAction) -> Option<str> {
         .OpenPalette => BtAction.OpenPalette,
         .ToggleGitPanel => BtAction.ToggleGitPanel,
         .ToggleGitHubPanel => BtAction.ToggleGitHubPanel,
+        .ToggleExplorer => BtAction.ToggleExplorer,
         .OpenFind => BtAction.OpenFind,
         .Copy => BtAction.Copy,
         .Paste => BtAction.Paste,

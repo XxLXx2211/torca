@@ -4,6 +4,12 @@
 namespace bterm
 
 priv const BT_TABBAR_H_PT: f32 = 52.0
+/// Width of the minimalist left tab rail replacing the top tab bar on normal windows.
+priv const BT_TAB_RAIL_W_PT: f32 = 56.0
+/// Width of the VS Code-like file explorer sidebar.
+priv const BT_EXPLORER_W_PT: f32 = 240.0
+priv const BT_RAIL_PILL_H_PT: f32 = 44.0
+priv const BT_EXPLORER_ROW_H_PT: f32 = 28.0
 priv const BT_DIVIDER_PT: f32 = 1.0
 priv const BT_DIVIDER_HIT_SLOP_PT: f32 = 3.0
 
@@ -155,6 +161,31 @@ priv enum BtMsg {
     GitStageAll,
     GitRefresh,
     GhRefresh,
+    ExplorerRefresh,
+    ExplorerUp,
+    ExplorerOpen(u64),
+    ExplorerNewFile,
+    ExplorerNewDir,
+    ExplorerRename(u64),
+    ExplorerDelete(u64),
+    ExplorerEditCommit,
+    ExplorerEditCancel,
+}
+
+/// One cached explorer row under `explorer_root`; draw never touches the filesystem.
+priv struct ExplorerEntry {
+    name: str,
+    path: str,
+    is_dir: bool,
+}
+
+/// In-progress explorer rename/new entry. `target` is the existing full path for a rename
+/// and empty for a new file or folder directly under the explorer root.
+priv struct ExplorerEdit {
+    target: str,
+    text: str,
+    create_dir: bool,
+    is_new: bool,
 }
 
 /// Active `OSC 9;4` progress bar state retained per pane.
@@ -210,6 +241,10 @@ priv struct BtWinModel {
     git_lines: Vec<str> = Vec.new(),
     gh_open: bool = false,
     gh_lines: Vec<str> = Vec.new(),
+    explorer_open: bool = false,
+    explorer_root: str = "",
+    explorer_entries: Vec<ExplorerEntry> = Vec.new(),
+    explorer_edit: Option<ExplorerEdit> = .None,
 }
 
 /// Compact theme snapshot carried across chrome draw helpers.
@@ -237,8 +272,8 @@ priv fn bt_chrome_bar_height(m: BtWinModel) -> f32 {
     if m.is_quick {
         if m.ws.tabs.len() > 1u64 { CH_QUICK_TABBAR_H_PT } else { 0.0 }
     } else {
-        // Torca: the tab bar is always visible, even with a single tab.
-        BT_TABBAR_H_PT
+        // Torca: normal windows carry tabs in the left rail, so there is no top bar.
+        0.0
     }
 }
 
@@ -380,6 +415,128 @@ priv fn bt_tab_label(m: BtWinModel, tab: LyTab, idx: u64) -> str {
     }
     if m.ws.tabs.len() <= 1u64 { return dm_DEFAULT_TITLE.clone() }
     "Tab ${idx + 1}"
+}
+
+/// Left chrome width consumed before the workspace on normal windows: the tab rail plus
+/// the explorer sidebar when open. Quick terminals keep the top bar and consume nothing.
+priv fn bt_left_chrome_w(m: BtWinModel) -> f32 {
+    if m.is_quick {
+        0.0
+    } else if m.explorer_open {
+        BT_TAB_RAIL_W_PT + BT_EXPLORER_W_PT
+    } else {
+        BT_TAB_RAIL_W_PT
+    }
+}
+
+/// Joins a single leaf `name` under `root`, rejecting anything that could escape the
+/// explorer root: empty names, separators, `.`/`..` components and control characters.
+priv fn explorer_join(root: str, name: str) -> Option<str> {
+    if name.is_empty() || name == "." || name == ".." {
+        return .None
+    }
+    let i: u64 = 0u64
+    let n: u64 = name.len()
+    while i < n {
+        let b: u8 = name.byte(i)
+        if b == '/' || b == '\\' || b < 0x20u8 || b == 0x7Fu8 {
+            return .None
+        }
+        i += 1u64
+    }
+    if name.contains("..") && name.len() > 2u64 && name.starts_with(".") {
+        return .None
+    }
+    if root.is_empty() {
+        return .Some(name.clone())
+    }
+    if root.ends_with("/") {
+        return .Some(std.text.concat(root, name))
+    }
+    .Some(std.text.concat(std.text.concat(root, "/"), name))
+}
+
+/// Parent directory of `path`: `/a/b` -> `/a`, `/a` -> `/`, `/` -> `/`, `a` -> `/` fallback
+/// is avoided by keeping `a` when there is no separator to strip.
+priv fn explorer_parent(path: str) -> str {
+    let trimmed: str = if path.len() > 1u64 && path.ends_with("/") { path[0u64..path.len() - 1u64].clone() } else { path.clone() }
+    let n: u64 = trimmed.len()
+    let i: u64 = n
+    while i > 0u64 {
+        i -= 1u64
+        if trimmed.byte(i) == '/' {
+            if i == 0u64 {
+                return "/"
+            }
+            return trimmed[0u64..i].clone()
+        }
+    }
+    trimmed
+}
+
+/// Leaf name of `path` for the explorer header (`/a/b/` -> `b`, `/` -> `/`).
+priv fn explorer_basename(path: str) -> str {
+    if path.is_empty() {
+        return "Explorer"
+    }
+    let trimmed: str = if path.len() > 1u64 && path.ends_with("/") { path[0u64..path.len() - 1u64].clone() } else { path.clone() }
+    if trimmed == "/" {
+        return "/"
+    }
+    let n: u64 = trimmed.len()
+    let i: u64 = n
+    while i > 0u64 {
+        i -= 1u64
+        if trimmed.byte(i) == '/' {
+            return trimmed[i + 1u64..].clone()
+        }
+    }
+    trimmed.clone()
+}
+
+priv fn explorer_entry_less(a: ExplorerEntry, b: ExplorerEntry) -> bool {
+    if a.is_dir != b.is_dir {
+        return a.is_dir
+    }
+    let an: u64 = a.name.len()
+    let bn: u64 = b.name.len()
+    let lim: u64 = if an < bn { an } else { bn }
+    let i: u64 = 0u64
+    while i < lim {
+        let ab: u8 = a.name.byte(i)
+        let bb: u8 = b.name.byte(i)
+        if ab != bb {
+            return ab < bb
+        }
+        i += 1u64
+    }
+    an < bn
+}
+
+/// Sorts explorer rows directories-first, then by name (insertion sort; listings are small
+/// and this keeps the draw/refresh path free of comparator plumbing).
+priv fn explorer_sort(entries: Vec<ExplorerEntry>) -> Vec<ExplorerEntry> {
+    let out: Vec<ExplorerEntry> = Vec.new<ExplorerEntry>()
+    let i: u64 = 0u64
+    while i < entries.len() {
+        let next: Vec<ExplorerEntry> = Vec.new<ExplorerEntry>()
+        let inserted: bool = false
+        let j: u64 = 0u64
+        while j < out.len() {
+            if !inserted && explorer_entry_less(entries[i], out[j]) {
+                next.push(ExplorerEntry { name: entries[i].name.clone(), path: entries[i].path.clone(), is_dir: entries[i].is_dir })
+                inserted = true
+            }
+            next.push(ExplorerEntry { name: out[j].name.clone(), path: out[j].path.clone(), is_dir: out[j].is_dir })
+            j += 1u64
+        }
+        if !inserted {
+            next.push(ExplorerEntry { name: entries[i].name.clone(), path: entries[i].path.clone(), is_dir: entries[i].is_dir })
+        }
+        out = move next
+        i += 1u64
+    }
+    out
 }
 
 /// Enqueues an emitted UI message for the window host loop to drain.
@@ -1464,6 +1621,7 @@ priv fn ch_command_symbol(action: BtAction) -> str {
         .Unbound | .OpenPalette | .SendText(_) => "command",
         .ToggleGitPanel => "arrow.branch",
         .ToggleGitHubPanel => "octocat",
+        .ToggleExplorer => "folder",
     }
 }
 
@@ -2701,6 +2859,157 @@ priv fn bt_draw_confirm(
     }
 }
 
+/// Minimalist left tab rail for normal windows: a vertical pill per tab (label, active-tab
+/// close button, unread dot, progress strip at the pill bottom) over a bottom action column.
+/// A top spacer equal to `top_inset` keeps the first pill clear of the macOS traffic lights.
+priv fn bt_draw_tab_rail(m: BtWinModel, pal: ChPalette, mut v: ui.View<BtMsg>) {
+    let ground = bar_ground(pal, 0.72)
+    v.col("bt_tab_rail", ui.Box {
+        w: .Fixed { pt: BT_TAB_RAIL_W_PT }, h: .Fill, gap: 6.0,
+        pad: ui.Insets { left: 4.0, top: 0.0, right: 4.0, bottom: 8.0 },
+        style: v.style(ui.Style { bg: .Some(ground_fill(m, pal)), clip_children: true }),
+    }) { mut v =>
+        if m.top_inset > 0.0 {
+            v.rect("rail_top_spacer", ui.Box { w: .Fill, h: .Fixed { pt: m.top_inset } })
+            v.decorative()
+        }
+        v.scroll("rail_tabs", ui.Box { w: .Fill, h: .Fill, gap: 6.0 }) { mut v =>
+            for i in 0..m.ws.tabs.len() {
+                let is_active = i == m.ws.active
+                let tab_id = v.scope_id().index(i)
+                let is_hovered = v.hover_within(tab_id)
+                let highlighted = is_active || is_hovered
+                let label = bt_tab_label(m, m.ws.tabs[i], i)
+                let hover_fill = filled(pal, ground, if is_active { FILL_ON_HOVER } else { FILL_HOVER })
+                let rest_fill = if is_hovered {
+                    hover_fill
+                } else if is_active {
+                    filled(pal, ground, if pal.focused { FILL_ON } else { FILL_HOVER })
+                } else {
+                    ui.Color.clear()
+                }
+                let label_chars: u64 = if is_active { 3u64 } else { 5u64 }
+                v.stack_ix(i, ui.Box {
+                    w: .Fill, h: .Fixed { pt: BT_RAIL_PILL_H_PT },
+                    style: v.style(ui.Style {
+                        corners: .Capsule, clip_children: true,
+                        bg: .Some(rest_fill), hover_bg: .Some(hover_fill), pressed_bg: .Some(filled(pal, ground, FILL_PRESS)),
+                    }),
+                }) { mut v =>
+                    v.on_click(BtMsg.SelectTab(i))
+                    v.describe(ch_selection(is_active), label)
+                    v.row("tab_row", ui.Box {
+                        w: .Fill, h: .Fill, gap: 2.0, align: .Center,
+                        pad: ui.Insets { left: 6.0, top: 0.0, right: 2.0, bottom: 0.0 },
+                    }) { mut v =>
+                        v.text_box("tab_lbl", ch_truncate_utf8(label, label_chars), .Fill, .Hug, v.style(ui.Style {
+                            color: .Some(if is_active && pal.focused { ch_ink(pal) } else { bar_ink(pal) }),
+                            hover_color: .Some(ch_ink(pal)), inherit_hover: true, text_trim: .Cap,
+                            font: ui.Font.sized(12.0, if is_active { ui.FACE_MEDIUM } else { ui.FACE_REGULAR }),
+                        }))
+                        if highlighted {
+                            let close_ink = if is_hovered { ch_quiet(pal) } else { bar_ink(pal) }
+                            ch_bar_button(mut v, "tab_close", pal, "xmark", "Close Tab", .CloseTab(i), TAB_ACCESSORY_PT, 9.0,
+                                hover_fill, close_ink)
+                        } else {
+                            v.row("tab_unread", ui.Box {
+                                w: .Fixed { pt: TAB_ACCESSORY_PT }, h: .Fixed { pt: TAB_ACCESSORY_PT },
+                                align: .Center, justify: .Center,
+                            }) { mut v =>
+                                v.decorative()
+                                if m.ws.tabs[i].unread { ch_dot(mut v, "dot", 6.0, ch_accent(pal, 1.0)) }
+                            }
+                        }
+                    }
+                    if tab_progress(m, m.ws.tabs[i]) is .Some(prog) {
+                        v.col("tab_prog_slot", ui.Box {
+                            w: .Fill, h: .Fill, justify: .End, pad: ui.Insets.xy(8.0, 0.0),
+                        }) { v =>
+                            v.decorative()
+                            draw_progress_bar(mut v, "tab_prog", ui.Color.clear(), progress_color(pal, prog.state), prog, 32.0)
+                        }
+                    }
+                }
+            }
+        }
+        v.col("rail_actions", ui.Box { w: .Fill, gap: 6.0, align: .Center, pad: ui.Insets { left: 0.0, top: 6.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+            let face = filled(pal, ground, FILL_CARD)
+            let ink = bar_ink(pal)
+            ch_bar_button(mut v, "new_tab", pal, "plus", "New Tab", .NewTab, 36.0, 13.0, face, ink)
+            ch_bar_button(mut v, "command_palette", pal, "command", "Command Palette", .OpenPalette, 36.0, 13.0, face, ink)
+            ch_bar_button(mut v, "open_settings", pal, "gearshape", "Open Settings", .OpenSettings, 36.0, 14.0, face, ink)
+        }
+    }
+}
+
+/// VS Code-like file explorer sidebar over the cached `explorer_entries` (drawn rows only;
+/// the filesystem is touched exclusively by the host refresh/ops in `main.blood`). Dirs use
+/// the U+25B6 triangle verified present in Inter (U+25B8/U+25BE and U+270E pencil are absent,
+/// so rename/delete fall back to the letters `R`/`X`).
+priv fn bt_draw_explorer(m: BtWinModel, pal: ChPalette, mut v: ui.View<BtMsg>) {
+    if !m.explorer_open { return }
+    let btn_style = v.style(ui.Style { bg: .Some(ch_panel(pal)) })
+    v.col("bt_explorer", ui.Box {
+        w: .Fixed { pt: BT_EXPLORER_W_PT }, h: .Fill, gap: 6.0,
+        pad: ui.Insets.all(8.0),
+        style: v.style(ui.Style { bg: .Some(ground_fill(m, pal)), clip_children: true }),
+    }) { mut v =>
+        v.row("explorer_header", ui.Box { w: .Fill, align: .Center }) { mut v =>
+            v.text_box("explorer_title", explorer_basename(m.explorer_root), .Fill, .Hug, v.style(ui.Style {
+                color: .Some(ch_ink(pal)), font: ui.Font.sized(13.0, ui.FACE_BOLD), text_trim: .Cap,
+            }))
+        }
+        v.row("explorer_btns", ui.Box { w: .Fill, gap: 6.0 }) { mut v =>
+            v.button_box("explorer_refresh", "Refresh", .Hug, .Hug, btn_style, .ExplorerRefresh)
+            v.button_box("explorer_up", "Up", .Hug, .Hug, btn_style, .ExplorerUp)
+            v.button_box("explorer_new_file", "New File", .Hug, .Hug, btn_style, .ExplorerNewFile)
+            v.button_box("explorer_new_dir", "New Folder", .Hug, .Hug, btn_style, .ExplorerNewDir)
+        }
+        if m.explorer_edit is .Some(edit) {
+            v.col("explorer_edit_row", ui.Box {
+                w: .Fill, gap: 2.0, pad: ui.Insets.all(6.0),
+                style: v.style(ui.Style { bg: .Some(ch_panel(pal)), radius: 6.0, clip_children: true }),
+            }) { mut v =>
+                let draft: str = if edit.text.is_empty() { "new name\u{2026}" } else { edit.text.clone() }
+                v.text_box("explorer_edit_text", draft, .Fill, .Hug, v.style(ui.Style {
+                    color: .Some(ch_ink(pal)), font: ui.Font.sized(12.0, ui.FACE_MEDIUM), text_trim: .Cap,
+                }))
+                v.text("explorer_edit_hint", "Enter commit, Esc cancel", v.style(ui.Style {
+                    color: .Some(ch_quiet(pal)), font: ui.Font.sized(11.0, ui.FACE_REGULAR),
+                }))
+                v.row("explorer_edit_btns", ui.Box { gap: 6.0 }) { mut v =>
+                    v.button_box("explorer_edit_commit", "Commit", .Hug, .Hug, btn_style, .ExplorerEditCommit)
+                    v.button_box("explorer_edit_cancel", "Cancel", .Hug, .Hug, btn_style, .ExplorerEditCancel)
+                }
+            }
+        }
+        v.scroll("explorer_list", ui.Box { w: .Fill, h: .Fill, gap: 2.0 }) { mut v =>
+            for i in 0..m.explorer_entries.len() {
+                let entry = m.explorer_entries[i]
+                v.row_ix(i, ui.Box {
+                    w: .Fill, h: .Fixed { pt: BT_EXPLORER_ROW_H_PT }, gap: 4.0, align: .Center,
+                    pad: ui.Insets.xy(6.0, 0.0),
+                    style: v.style(ui.Style {
+                        corners: .Capsule, clip_children: true,
+                        ..press_fills(pal, ch_panel(pal), .Idle)
+                    }),
+                }) { mut v =>
+                    v.on_click(BtMsg.ExplorerOpen(i))
+                    v.describe(0u8, entry.name)
+                    v.text("explorer_glyph", if entry.is_dir { "\u{25B6}" } else { "-" }, v.style(ui.Style {
+                        color: .Some(ch_quiet(pal)), font: ui.Font.sized(11.0, ui.FACE_REGULAR),
+                    }))
+                    v.text_box("explorer_name", ch_truncate_utf8(entry.name, 28u64), .Fill, .Hug, v.style(ui.Style {
+                        color: .Some(ch_ink(pal)), font: ui.Font.sized(12.0, ui.FACE_REGULAR), text_trim: .Cap,
+                    }))
+                    v.button_box("explorer_rename", "R", .Fixed { pt: 22.0 }, .Fixed { pt: 22.0 }, btn_style, .ExplorerRename(i))
+                    v.button_box("explorer_delete", "X", .Fixed { pt: 22.0 }, .Fixed { pt: 22.0 }, btn_style, .ExplorerDelete(i))
+                }
+            }
+        }
+    }
+}
+
 priv fn bt_draw_torca_panels(m: BtWinModel, pal: ChPalette, bar_h: f32, mut v: ui.View<BtMsg>) {
     if !m.git_open && !m.gh_open { return }
     v.col("torca_panels_wrap", ui.Box {
@@ -2755,7 +3064,8 @@ priv fn bt_draw_window(m: BtWinModel, mut v: ui.View<BtMsg>) {
         translucent: bt_effective_bg_alpha(m.cfg) < 1.0,
     }
     let bar_h: f32 = bt_chrome_bar_height(m)
-    let avail_w: f32 = if std.f32.is_finite(m.win_w) && m.win_w > 0.0 { m.win_w } else { 0.0 }
+    let chrome_w: f32 = bt_left_chrome_w(m)
+    let avail_w: f32 = if std.f32.is_finite(m.win_w) && m.win_w > chrome_w { m.win_w - chrome_w } else { 0.0 }
     let avail_h: f32 = if std.f32.is_finite(m.win_h) && m.win_h > bar_h { m.win_h - bar_h } else { 0.0 }
     // Translucent regions paint their own ground. Filling the root too would double its opacity.
     let root_background: Option<ui.Color> = if pal.translucent { .None } else { .Some(ch_bg(pal, 1.0)) }
@@ -2764,9 +3074,14 @@ priv fn bt_draw_window(m: BtWinModel, mut v: ui.View<BtMsg>) {
             if bar_h > 0.0 {
                 bt_draw_tab_bar(m, pal, bar_h, mut v)
             }
+            v.row("bt_body", ui.Box.fill()) { mut v =>
+            if !m.is_quick {
+                bt_draw_tab_rail(m, pal, mut v)
+                bt_draw_explorer(m, pal, mut v)
+            }
             v.stack("bt_ws_stack", ui.Box.fill()) { mut v =>
                 bt_draw_workspace(m, pal, avail_w, avail_h, mut v)
-                if bar_h <= 0.0 && m.ws.tabs.len() == 1 {
+                if m.is_quick && bar_h <= 0.0 && m.ws.tabs.len() == 1 {
                     if tab_progress(m, m.ws.tabs[0]) is .Some(prog) {
                         draw_progress_bar(mut v, "bt_top_prog", ui.Color.clear(), progress_color(pal, prog.state), prog, avail_w)
                     }
@@ -2781,6 +3096,7 @@ priv fn bt_draw_window(m: BtWinModel, mut v: ui.View<BtMsg>) {
                     })
                     v.decorative()
                 }
+            }
             }
         }
         bt_draw_toasts(m, pal, bar_h, mut v)

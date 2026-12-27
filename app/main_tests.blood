@@ -1850,7 +1850,7 @@ test "bterm multi-pane mouse routing isolates non-left presses and clears chorde
         assert app.wins[0u64].pane_buttons_down == 2u8
         assert app.wins[0u64].pane_capture_id == .Some(p0)
         assert app.wins[0u64].model.panes[0u64].state.drag is ui.terminal.DragState.ForwardedMouse { button: vt.MouseButton.Right }
-        assert bt_handle_host_event(mut app, 1u64, dmtm_host_event(ui.engine.EV_MOVE, 0u32, 650i32 * 16i32, 10i32 * 16i32), "", mux, 0u64)
+        assert bt_handle_host_event(mut app, 1u64, dmtm_host_event(ui.engine.EV_MOVE, 0u32, 28i32 * 16i32, 200i32 * 16i32), "", mux, 0u64)
         assert app.wins[0u64].pane_buttons_down == 2u8
         assert !app.wins[0u64].bar_press_active
         assert app.wins[0u64].model.panes[0u64].state.drag is ui.terminal.DragState.ForwardedMouse { button: vt.MouseButton.Right }
@@ -1858,11 +1858,11 @@ test "bterm multi-pane mouse routing isolates non-left presses and clears chorde
         assert ly_active_pane(app.wins[0u64].model.ws) == .Some(p0)
         assert app.wins[0u64].pane_buttons_down == 2u8
         assert app.wins[0u64].model.panes[1u64].state.drag is ui.terminal.DragState.None
-        assert bt_handle_host_event(mut app, 1u64, dmtm_host_event(ui.engine.EV_DOWN, right, 650i32 * 16i32, 10i32 * 16i32), "", mux, 0u64)
+        assert bt_handle_host_event(mut app, 1u64, dmtm_host_event(ui.engine.EV_DOWN, right, 28i32 * 16i32, 200i32 * 16i32), "", mux, 0u64)
         assert !app.wins[0u64].bar_press_active
         assert app.wins[0u64].pane_buttons_down == 0u8 && app.wins[0u64].pane_capture_id is .None
         assert app.wins[0u64].model.panes[0u64].state.drag is ui.terminal.DragState.None
-        assert bt_handle_host_event(mut app, 1u64, dmtm_host_event(ui.engine.EV_DOWN, right, 400i32 * 16i32, 200i32 * 16i32), "", mux, 0u64)
+        assert bt_handle_host_event(mut app, 1u64, dmtm_host_event(ui.engine.EV_DOWN, right, 428i32 * 16i32, 200i32 * 16i32), "", mux, 0u64)
         assert !app.wins[0u64].dragging
         assert app.wins[0u64].pane_buttons_down == 0u8 && app.wins[0u64].pane_capture_id is .None
         assert !bt_handle_host_event(mut app, 1u64, dmtm_host_event(ui.engine.EV_UP, right, 100i32 * 16i32, 200i32 * 16i32), "", mux, 0u64)
@@ -1878,9 +1878,9 @@ test "bterm multi-pane mouse routing isolates non-left presses and clears chorde
         assert app.wins[0u64].pane_buttons_down == 1u8
         assert app.wins[0u64].model.panes[0u64].state.drag is ui.terminal.DragState.ForwardedMouse { button: vt.MouseButton.Left }
         assert app.wins[0u64].model.panes[1u64].state.drag is ui.terminal.DragState.None
-        assert bt_handle_host_event(mut app, 1u64, dmtm_host_event(ui.engine.EV_DOWN, right, 650i32 * 16i32, 10i32 * 16i32), "", mux, 0u64)
+        assert bt_handle_host_event(mut app, 1u64, dmtm_host_event(ui.engine.EV_DOWN, right, 28i32 * 16i32, 200i32 * 16i32), "", mux, 0u64)
         assert !app.wins[0u64].bar_press_active
-        assert bt_handle_host_event(mut app, 1u64, dmtm_host_event(ui.engine.EV_DOWN, right, 400i32 * 16i32, 200i32 * 16i32), "", mux, 0u64)
+        assert bt_handle_host_event(mut app, 1u64, dmtm_host_event(ui.engine.EV_DOWN, right, 428i32 * 16i32, 200i32 * 16i32), "", mux, 0u64)
         assert !app.wins[0u64].dragging
         assert app.wins[0u64].pane_buttons_down == 1u8
         assert bt_handle_host_event(mut app, 1u64, dmtm_host_event(ui.engine.EV_UP, 0u32, 100i32 * 16i32, 200i32 * 16i32), "", mux, 0u64)
@@ -2069,7 +2069,7 @@ test "bterm multi-pane duplicate presses chorded releases and overlay routing ke
         assert bt_handle_host_event(mut app, 1u64, dmtm_host_event(ui.engine.EV_DOWN, right, 100i32 * 16i32, 200i32 * 16i32), "", mux, 0u64)
         assert app.wins[0u64].pane_buttons_down == 2u8 && app.wins[0u64].pane_capture_id == .Some(p0)
         assert app.wins[0u64].model.panes[0u64].state.drag is ui.terminal.DragState.ForwardedMouse { button: vt.MouseButton.Right }
-        assert bt_handle_host_event(mut app, 1u64, dmtm_host_event(ui.engine.EV_DOWN, right, 650i32 * 16i32, 10i32 * 16i32), "", mux, 0u64)
+        assert bt_handle_host_event(mut app, 1u64, dmtm_host_event(ui.engine.EV_DOWN, right, 28i32 * 16i32, 200i32 * 16i32), "", mux, 0u64)
         assert app.wins[0u64].pane_buttons_down == 0u8 && app.wins[0u64].pane_capture_id is .None
         assert app.wins[0u64].model.panes[0u64].state.drag is ui.terminal.DragState.None
         assert !app.wins[0u64].bar_press_active && !app.wins[0u64].dragging
@@ -2079,45 +2079,45 @@ test "bterm multi-pane duplicate presses chorded releases and overlay routing ke
         assert app.wins[0u64].pane_buttons_down == 1u8
         assert app.wins[0u64].pane_capture_id == .Some(p0)
         assert app.wins[0u64].model.panes[0u64].state.drag is ui.terminal.DragState.ForwardedMouse { button: vt.MouseButton.Left }
-        assert bt_handle_host_event(mut app, 1u64, dmtm_host_event(ui.engine.EV_DOWN, 0u32, 400i32 * 16i32, 200i32 * 16i32), "", mux, 0u64)
+        assert bt_handle_host_event(mut app, 1u64, dmtm_host_event(ui.engine.EV_DOWN, 0u32, 428i32 * 16i32, 200i32 * 16i32), "", mux, 0u64)
         assert app.wins[0u64].pane_buttons_down == 0u8
         assert app.wins[0u64].pane_capture_id is .None
         assert app.wins[0u64].model.panes[0u64].state.drag is ui.terminal.DragState.None
         assert app.wins[0u64].dragging && app.wins[0u64].drag_split is .Some(_)
-        assert bt_handle_host_event(mut app, 1u64, dmtm_host_event(ui.engine.EV_UP, 0u32, 400i32 * 16i32, 200i32 * 16i32), "", mux, 0u64)
+        assert bt_handle_host_event(mut app, 1u64, dmtm_host_event(ui.engine.EV_UP, 0u32, 428i32 * 16i32, 200i32 * 16i32), "", mux, 0u64)
         assert !app.wins[0u64].dragging && app.wins[0u64].drag_split is .None
         bt_clear_win_pointer_state(mut app.wins[0u64])
 
         // Clean idle non-left bar and divider presses are ignored without arming chrome state.
-        assert bt_handle_host_event(mut app, 1u64, dmtm_host_event(ui.engine.EV_DOWN, right, 650i32 * 16i32, 10i32 * 16i32), "", mux, 0u64)
+        assert bt_handle_host_event(mut app, 1u64, dmtm_host_event(ui.engine.EV_DOWN, right, 28i32 * 16i32, 200i32 * 16i32), "", mux, 0u64)
         assert app.wins[0u64].pane_buttons_down == 0u8 && app.wins[0u64].pane_capture_id is .None
         assert !app.wins[0u64].bar_press_active && !app.wins[0u64].dragging
-        assert bt_handle_host_event(mut app, 1u64, dmtm_host_event(ui.engine.EV_DOWN, right, 400i32 * 16i32, 200i32 * 16i32), "", mux, 0u64)
+        assert bt_handle_host_event(mut app, 1u64, dmtm_host_event(ui.engine.EV_DOWN, right, 428i32 * 16i32, 200i32 * 16i32), "", mux, 0u64)
         assert app.wins[0u64].pane_buttons_down == 0u8 && app.wins[0u64].pane_capture_id is .None
         assert !app.wins[0u64].bar_press_active && !app.wins[0u64].dragging
 
         // Active bar_press_active keeps a chorded right down/up from touching pane state, and the
         // following left release clears bar_press_active.
-        assert bt_handle_host_event(mut app, 1u64, dmtm_host_event(ui.engine.EV_DOWN, 0u32, 650i32 * 16i32, 10i32 * 16i32), "", mux, 0u64)
+        assert bt_handle_host_event(mut app, 1u64, dmtm_host_event(ui.engine.EV_DOWN, 0u32, 28i32 * 16i32, 200i32 * 16i32), "", mux, 0u64)
         assert app.wins[0u64].bar_press_active && app.wins[0u64].pane_buttons_down == 0u8
-        assert bt_handle_host_event(mut app, 1u64, dmtm_host_event(ui.engine.EV_DOWN, right, 650i32 * 16i32, 10i32 * 16i32), "", mux, 0u64)
-        assert app.wins[0u64].bar_press_active && app.wins[0u64].pane_buttons_down == 0u8
-        assert app.wins[0u64].pane_capture_id is .None
-        assert !bt_handle_host_event(mut app, 1u64, dmtm_host_event(ui.engine.EV_UP, right, 650i32 * 16i32, 10i32 * 16i32), "", mux, 0u64)
+        assert bt_handle_host_event(mut app, 1u64, dmtm_host_event(ui.engine.EV_DOWN, right, 28i32 * 16i32, 200i32 * 16i32), "", mux, 0u64)
         assert app.wins[0u64].bar_press_active && app.wins[0u64].pane_buttons_down == 0u8
         assert app.wins[0u64].pane_capture_id is .None
-        assert bt_handle_host_event(mut app, 1u64, dmtm_host_event(ui.engine.EV_UP, 0u32, 650i32 * 16i32, 10i32 * 16i32), "", mux, 0u64)
+        assert !bt_handle_host_event(mut app, 1u64, dmtm_host_event(ui.engine.EV_UP, right, 28i32 * 16i32, 200i32 * 16i32), "", mux, 0u64)
+        assert app.wins[0u64].bar_press_active && app.wins[0u64].pane_buttons_down == 0u8
+        assert app.wins[0u64].pane_capture_id is .None
+        assert bt_handle_host_event(mut app, 1u64, dmtm_host_event(ui.engine.EV_UP, 0u32, 28i32 * 16i32, 200i32 * 16i32), "", mux, 0u64)
         assert !app.wins[0u64].bar_press_active && app.wins[0u64].pane_buttons_down == 0u8
 
         // Active divider dragging suppresses chorded right down/up and clears on the left release.
-        assert bt_handle_host_event(mut app, 1u64, dmtm_host_event(ui.engine.EV_DOWN, 0u32, 400i32 * 16i32, 200i32 * 16i32), "", mux, 0u64)
+        assert bt_handle_host_event(mut app, 1u64, dmtm_host_event(ui.engine.EV_DOWN, 0u32, 428i32 * 16i32, 200i32 * 16i32), "", mux, 0u64)
         assert app.wins[0u64].dragging && app.wins[0u64].pane_buttons_down == 0u8
-        assert bt_handle_host_event(mut app, 1u64, dmtm_host_event(ui.engine.EV_DOWN, right, 400i32 * 16i32, 200i32 * 16i32), "", mux, 0u64)
+        assert bt_handle_host_event(mut app, 1u64, dmtm_host_event(ui.engine.EV_DOWN, right, 428i32 * 16i32, 200i32 * 16i32), "", mux, 0u64)
         assert app.wins[0u64].dragging && app.wins[0u64].pane_buttons_down == 0u8
         assert app.wins[0u64].pane_capture_id is .None
-        assert !bt_handle_host_event(mut app, 1u64, dmtm_host_event(ui.engine.EV_UP, right, 400i32 * 16i32, 200i32 * 16i32), "", mux, 0u64)
+        assert !bt_handle_host_event(mut app, 1u64, dmtm_host_event(ui.engine.EV_UP, right, 428i32 * 16i32, 200i32 * 16i32), "", mux, 0u64)
         assert app.wins[0u64].dragging && app.wins[0u64].pane_buttons_down == 0u8
-        assert bt_handle_host_event(mut app, 1u64, dmtm_host_event(ui.engine.EV_UP, 0u32, 400i32 * 16i32, 200i32 * 16i32), "", mux, 0u64)
+        assert bt_handle_host_event(mut app, 1u64, dmtm_host_event(ui.engine.EV_UP, 0u32, 428i32 * 16i32, 200i32 * 16i32), "", mux, 0u64)
         assert !app.wins[0u64].dragging && app.wins[0u64].pane_buttons_down == 0u8
 
         // Overlay routing rejects non-left clicks before scene dispatch while left clicks still
@@ -2145,11 +2145,11 @@ test "bterm multi-pane duplicate presses chorded releases and overlay routing ke
         assert bt_handle_host_event(mut app, 1u64, dmtm_host_event(ui.engine.EV_DOWN, right, 100i32 * 16i32, 200i32 * 16i32), "", mux, 0u64)
         assert app.wins[0u64].pane_buttons_down == 2u8 && app.wins[0u64].pane_capture_id == .Some(p0)
         assert app.wins[0u64].model.panes[0u64].state.drag is ui.terminal.DragState.ForwardedMouse { button: vt.MouseButton.Right }
-        assert bt_handle_host_event(mut app, 1u64, dmtm_host_event(ui.engine.EV_MOVE, 0u32, 650i32 * 16i32, 10i32 * 16i32), "", mux, 0u64)
-        assert app.wins[0u64].pointer_y == 10.0 && app.wins[0u64].pane_buttons_down == 2u8
+        assert bt_handle_host_event(mut app, 1u64, dmtm_host_event(ui.engine.EV_MOVE, 0u32, 28i32 * 16i32, 200i32 * 16i32), "", mux, 0u64)
+        assert app.wins[0u64].pointer_y == 200.0 && app.wins[0u64].pane_buttons_down == 2u8
         assert bt_desired_cursor(app.wins[0u64]) == .Text
-        assert bt_handle_host_event(mut app, 1u64, dmtm_host_event(ui.engine.EV_MOVE, 0u32, 400i32 * 16i32, 200i32 * 16i32), "", mux, 0u64)
-        assert app.wins[0u64].pointer_x == 400.0 && app.wins[0u64].pane_buttons_down == 2u8
+        assert bt_handle_host_event(mut app, 1u64, dmtm_host_event(ui.engine.EV_MOVE, 0u32, 428i32 * 16i32, 200i32 * 16i32), "", mux, 0u64)
+        assert app.wins[0u64].pointer_x == 428.0 && app.wins[0u64].pane_buttons_down == 2u8
         assert bt_desired_cursor(app.wins[0u64]) == .Text
         assert bt_handle_host_event(mut app, 1u64, dmtm_host_event(ui.engine.EV_UP, right, 100i32 * 16i32, 200i32 * 16i32), "", mux, 0u64)
         assert app.wins[0u64].pane_buttons_down == 0u8 && app.wins[0u64].pane_capture_id is .None
@@ -2276,25 +2276,25 @@ test "bterm multi-pane SafePaste ignores fresh presses and palette clears strand
         let paste_actions3 = Vec.new<ui.terminal.PaneAction>()
         app.wins[0u64].model.panes[0u64].state.handle_input(.Paste("echo a\necho b"), 0u64, mut paste_actions3)
         assert app.wins[0u64].model.panes[0u64].state.overlay is .SafePaste
-        for (down_x, down_y) in [(650i32, 10i32), (400i32, 200i32)] {
+        for (down_x, down_y) in [(28i32, 200i32), (428i32, 200i32)] {
             assert bt_handle_host_event(mut app, 1u64, dmtm_host_event(ui.engine.EV_DOWN, right, down_x * 16i32, down_y * 16i32), "", mux, 0u64)
             assert app.wins[0u64].chrome_buttons_down == 2u8
             assert !bt_handle_host_event(mut app, 1u64, dmtm_host_event(ui.engine.EV_UP, right, 100i32 * 16i32, 200i32 * 16i32), "", mux, 0u64)
             assert app.wins[0u64].chrome_buttons_down == 0u8
         }
         // Chorded right press during a divider drag stays suppressed even after left release.
-        assert bt_handle_host_event(mut app, 1u64, dmtm_host_event(ui.engine.EV_DOWN, 0u32, 400i32 * 16i32, 200i32 * 16i32), "", mux, 0u64)
-        assert bt_handle_host_event(mut app, 1u64, dmtm_host_event(ui.engine.EV_DOWN, right, 400i32 * 16i32, 200i32 * 16i32), "", mux, 0u64)
-        assert bt_handle_host_event(mut app, 1u64, dmtm_host_event(ui.engine.EV_UP, 0u32, 400i32 * 16i32, 200i32 * 16i32), "", mux, 0u64)
+        assert bt_handle_host_event(mut app, 1u64, dmtm_host_event(ui.engine.EV_DOWN, 0u32, 428i32 * 16i32, 200i32 * 16i32), "", mux, 0u64)
+        assert bt_handle_host_event(mut app, 1u64, dmtm_host_event(ui.engine.EV_DOWN, right, 428i32 * 16i32, 200i32 * 16i32), "", mux, 0u64)
+        assert bt_handle_host_event(mut app, 1u64, dmtm_host_event(ui.engine.EV_UP, 0u32, 428i32 * 16i32, 200i32 * 16i32), "", mux, 0u64)
         assert !bt_handle_host_event(mut app, 1u64, dmtm_host_event(ui.engine.EV_UP, right, 100i32 * 16i32, 200i32 * 16i32), "", mux, 0u64)
         assert app.wins[0u64].chrome_buttons_down == 0u8
         // Chorded right press during a bar press is also suppressed on release.
-        assert bt_handle_host_event(mut app, 1u64, dmtm_host_event(ui.engine.EV_DOWN, 0u32, 650i32 * 16i32, 10i32 * 16i32), "", mux, 0u64)
+        assert bt_handle_host_event(mut app, 1u64, dmtm_host_event(ui.engine.EV_DOWN, 0u32, 28i32 * 16i32, 200i32 * 16i32), "", mux, 0u64)
         assert bt_handle_host_event(mut app, 1u64, dmtm_host_event(ui.engine.EV_DOWN, right, 100i32 * 16i32, 200i32 * 16i32), "", mux, 0u64)
         assert !bt_handle_host_event(mut app, 1u64, dmtm_host_event(ui.engine.EV_UP, right, 100i32 * 16i32, 200i32 * 16i32), "", mux, 0u64)
-        assert bt_handle_host_event(mut app, 1u64, dmtm_host_event(ui.engine.EV_UP, 0u32, 650i32 * 16i32, 10i32 * 16i32), "", mux, 0u64)
+        assert bt_handle_host_event(mut app, 1u64, dmtm_host_event(ui.engine.EV_UP, 0u32, 28i32 * 16i32, 200i32 * 16i32), "", mux, 0u64)
         // Fresh pane press clears a stale chrome_buttons_down bit so its release reaches SafePaste.
-        assert bt_handle_host_event(mut app, 1u64, dmtm_host_event(ui.engine.EV_DOWN, right, 650i32 * 16i32, 10i32 * 16i32), "", mux, 0u64)
+        assert bt_handle_host_event(mut app, 1u64, dmtm_host_event(ui.engine.EV_DOWN, right, 28i32 * 16i32, 200i32 * 16i32), "", mux, 0u64)
         assert bt_handle_host_event(mut app, 1u64, dmtm_host_event(ui.engine.EV_DOWN, right, 100i32 * 16i32, 200i32 * 16i32), "", mux, 0u64)
         assert app.wins[0u64].chrome_buttons_down == 0u8
         assert bt_handle_host_event(mut app, 1u64, dmtm_host_event(ui.engine.EV_UP, right, 100i32 * 16i32, 200i32 * 16i32), "", mux, 0u64)
@@ -2303,7 +2303,7 @@ test "bterm multi-pane SafePaste ignores fresh presses and palette clears strand
 
         // Missed left EV_UP on the chrome bar is cleared by a subsequent left EV_DOWN in a pane
         // or on a divider, instead of stealing the release and stranding pane capture.
-        assert bt_handle_host_event(mut app, 1u64, dmtm_host_event(ui.engine.EV_DOWN, 0u32, 650i32 * 16i32, 10i32 * 16i32), "", mux, 0u64)
+        assert bt_handle_host_event(mut app, 1u64, dmtm_host_event(ui.engine.EV_DOWN, 0u32, 28i32 * 16i32, 200i32 * 16i32), "", mux, 0u64)
         assert app.wins[0u64].bar_press_active
         assert bt_handle_host_event(mut app, 1u64, dmtm_host_event(ui.engine.EV_DOWN, 0u32, 100i32 * 16i32, 200i32 * 16i32), "", mux, 0u64)
         assert !app.wins[0u64].bar_press_active
@@ -2311,11 +2311,11 @@ test "bterm multi-pane SafePaste ignores fresh presses and palette clears strand
         assert bt_handle_host_event(mut app, 1u64, dmtm_host_event(ui.engine.EV_UP, 0u32, 100i32 * 16i32, 200i32 * 16i32), "", mux, 0u64)
         assert app.wins[0u64].pane_buttons_down == 0u8
         assert app.wins[0u64].pane_capture_id is .None
-        assert bt_handle_host_event(mut app, 1u64, dmtm_host_event(ui.engine.EV_DOWN, 0u32, 650i32 * 16i32, 10i32 * 16i32), "", mux, 0u64)
-        assert bt_handle_host_event(mut app, 1u64, dmtm_host_event(ui.engine.EV_DOWN, 0u32, 400i32 * 16i32, 200i32 * 16i32), "", mux, 0u64)
+        assert bt_handle_host_event(mut app, 1u64, dmtm_host_event(ui.engine.EV_DOWN, 0u32, 28i32 * 16i32, 200i32 * 16i32), "", mux, 0u64)
+        assert bt_handle_host_event(mut app, 1u64, dmtm_host_event(ui.engine.EV_DOWN, 0u32, 428i32 * 16i32, 200i32 * 16i32), "", mux, 0u64)
         assert !app.wins[0u64].bar_press_active
         assert app.wins[0u64].dragging
-        assert bt_handle_host_event(mut app, 1u64, dmtm_host_event(ui.engine.EV_UP, 0u32, 400i32 * 16i32, 200i32 * 16i32), "", mux, 0u64)
+        assert bt_handle_host_event(mut app, 1u64, dmtm_host_event(ui.engine.EV_UP, 0u32, 428i32 * 16i32, 200i32 * 16i32), "", mux, 0u64)
         assert !app.wins[0u64].dragging
     }
 }
