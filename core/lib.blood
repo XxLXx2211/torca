@@ -1,0 +1,9 @@
+namespace orbitcore
+
+pub fn version() -> str {
+    "orbitcore 0.1.0"
+}
+
+test "orbitcore version string" {
+    assert version() == "orbitcore 0.1.0"
+}

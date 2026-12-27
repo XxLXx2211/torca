@@ -1,0 +1,193 @@
+/// Git module: pure parsers for `git` CLI output plus thin subprocess wrappers.
+/// Write operations (commit/push/merge/rebase/stash/worktree add-remove) are exposed
+/// as argument builders here and executed through `run_git`; `pkg/git` (early,
+/// read-only) is intentionally not used for mutations.
+namespace orbitcore
+
+@derive(Eq, Show)
+pub struct StatusEntry {
+    path: str,
+    staged: str,
+    unstaged: str,
+    orig_path: str = "",
+}
+
+@derive(Eq, Show)
+pub struct Branch {
+    name: str,
+    current: bool,
+}
+
+@derive(Eq, Show)
+pub struct Commit {
+    hash: str,
+    subject: str,
+    author: str,
+}
+
+@derive(Eq, Show)
+pub struct Worktree {
+    path: str,
+    head: str,
+    branch: str,
+}
+
+/// Parses `git status --porcelain=v1` lines ("XY path" / "XY orig -> path").
+pub fn parse_status(text: str) -> Vec<StatusEntry> {
+    let out: Vec<StatusEntry> = Vec.new()
+    for line in text.lines() {
+        if line.len() < 4u64 {
+            continue
+        }
+        let staged: str = line[0u64..1u64].clone()
+        let unstaged: str = line[1u64..2u64].clone()
+        let rest: str = line[3u64..line.len()].clone()
+        let arrow: u64 = rest.find(" -> ") ?? 18446744073709551615u64
+        if arrow == 18446744073709551615u64 {
+            out.push(StatusEntry { path: rest, staged, unstaged })
+        } else {
+            let orig: str = rest[0u64..arrow].clone()
+            let path: str = rest[arrow + 4u64..rest.len()].clone()
+            out.push(StatusEntry { path, staged, unstaged, orig_path: orig })
+        }
+    }
+    out
+}
+
+/// Parses `git branch` output; a leading "* " marks the current branch.
+pub fn parse_branches(text: str) -> Vec<Branch> {
+    let out: Vec<Branch> = Vec.new()
+    for line in text.lines() {
+        let t: str = line.trim()
+        if t.len() == 0u64 {
+            continue
+        }
+        if t.starts_with("* ") {
+            out.push(Branch { name: t[2u64..t.len()].clone(), current: true })
+        } else {
+            out.push(Branch { name: t, current: false })
+        }
+    }
+    out
+}
+
+/// Parses `git log --format=%H|%s|%an` output.
+pub fn parse_log(text: str) -> Vec<Commit> {
+    let out: Vec<Commit> = Vec.new()
+    for line in text.lines() {
+        if line.len() == 0u64 {
+            continue
+        }
+        let parts: Vec<str> = line.split("|")
+        if parts.len() < 3u64 {
+            continue
+        }
+        out.push(Commit { hash: parts[0].clone(), subject: parts[1].clone(), author: parts[2].clone() })
+    }
+    out
+}
+
+/// Parses `git worktree list --porcelain` blocks.
+pub fn parse_worktrees(text: str) -> Vec<Worktree> {
+    let out: Vec<Worktree> = Vec.new()
+    let path: str = ""
+    let head: str = ""
+    let branch: str = ""
+    let have: bool = false
+    for line in text.lines() {
+        if line.starts_with("worktree ") {
+            if have {
+                out.push(Worktree { path, head, branch })
+            }
+            path = line[9u64..line.len()].clone()
+            head = ""
+            branch = ""
+            have = true
+        } else if line.starts_with("HEAD ") {
+            head = line[5u64..line.len()].clone()
+        } else if line.starts_with("branch refs/heads/") {
+            branch = line[18u64..line.len()].clone()
+        } else if line.is_empty() {
+            // blank separators are emitted by the flush on the next "worktree" line
+            continue
+        }
+    }
+    if have {
+        out.push(Worktree { path, head, branch })
+    }
+    out
+}
+
+pub fn status_args() -> Vec<str> {
+    let a: Vec<str> = Vec.new()
+    a.push("status")
+    a.push("--porcelain=v1")
+    a
+}
+
+pub fn branch_args() -> Vec<str> {
+    let a: Vec<str> = Vec.new()
+    a.push("branch")
+    a.push("--format=%(refname:short)")
+    a
+}
+
+pub fn log_args(limit: u64) -> Vec<str> {
+    let a: Vec<str> = Vec.new()
+    a.push("log")
+    a.push("--format=%H|%s|%an")
+    a.push("-n")
+    let n: std.bytes.Bytes = std.bytes.Bytes.new()
+    n.push_u64(limit)
+    a.push(n.to_str() ?? "")
+    a
+}
+
+pub fn worktree_list_args() -> Vec<str> {
+    let a: Vec<str> = Vec.new()
+    a.push("worktree")
+    a.push("list")
+    a.push("--porcelain")
+    a
+}
+
+pub fn worktree_add_args(path: str, branch: str) -> Vec<str> {
+    let a: Vec<str> = Vec.new()
+    a.push("worktree")
+    a.push("add")
+    a.push(path.clone())
+    a.push(branch.clone())
+    a
+}
+
+pub fn checkout_branch_args(name: str) -> Vec<str> {
+    let a: Vec<str> = Vec.new()
+    a.push("checkout")
+    a.push(name.clone())
+    a
+}
+
+pub fn commit_args(message: str) -> Vec<str> {
+    let a: Vec<str> = Vec.new()
+    a.push("commit")
+    a.push("-m")
+    a.push(message.clone())
+    a
+}
+
+pub fn is_ok(output: std.sys.Output) -> bool {
+    match output.status {
+        std.sys.Exit.Code { code } => code == 0u8,
+        _ => false,
+    }
+}
+
+/// Runs `git <args>` in `cwd` (empty = current directory) with a 30 s budget.
+/// Needs `.Process`; callers on a UI thread should dispatch through a tick/worker.
+pub fn run_git(args: Vec<str>, cwd: str) -> std.sys.Output needs { std.sys.Process } fails { std.sys.IoError } {
+    let cmd: std.sys.Command = std.sys.command("git")
+    cmd.args = args.clone()
+    cmd.cwd = cwd.clone()
+    cmd.timeout_ns = 30_000_000_000u64
+    std.sys.Process.run_status(cmd)?
+}

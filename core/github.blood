@@ -1,0 +1,136 @@
+/// GitHub module: `gh` CLI detection and pure builders/parsers for issue/PR data.
+/// All GitHub features degrade to "unavailable" when `gh` is absent or unauthenticated.
+namespace orbitcore
+
+@derive(std.Json, Eq, Show)
+pub struct GhLabel {
+    name: str = "",
+}
+
+@derive(std.Json, Eq, Show)
+pub struct GhAuthor {
+    login: str = "",
+}
+
+@derive(std.Json, Eq, Show)
+pub struct GhIssue {
+    number: u64 = 0u64,
+    title: str = "",
+    state: str = "",
+    labels: Vec<GhLabel> = Vec.new(),
+    author: GhAuthor = GhAuthor { login: "" },
+}
+
+@derive(std.Json, Eq, Show)
+pub struct GhPr {
+    number: u64 = 0u64,
+    title: str = "",
+    state: str = "",
+    @std.Json(rename: "isDraft") is_draft: bool = false,
+    labels: Vec<GhLabel> = Vec.new(),
+    author: GhAuthor = GhAuthor { login: "" },
+}
+
+/// Parses `gh issue list --json number,title,state,labels,author` output.
+pub fn parse_issues(text: str) -> Vec<GhIssue> fails { std.json.Bad } {
+    std.json.decode<Vec<GhIssue>>(text)?
+}
+
+/// Parses `gh pr list --json number,title,state,isDraft,labels,author` output.
+pub fn parse_prs(text: str) -> Vec<GhPr> fails { std.json.Bad } {
+    std.json.decode<Vec<GhPr>>(text)?
+}
+
+pub fn issue_list_args(state: str, limit: u64) -> Vec<str> {
+    let a: Vec<str> = Vec.new()
+    a.push("issue")
+    a.push("list")
+    a.push("--state")
+    a.push(state.clone())
+    a.push("--json")
+    a.push("number,title,state,labels,author")
+    a.push("--limit")
+    let n: std.bytes.Bytes = std.bytes.Bytes.new()
+    n.push_u64(limit)
+    a.push(n.to_str() ?? "")
+    a
+}
+
+pub fn pr_list_args(state: str, limit: u64) -> Vec<str> {
+    let a: Vec<str> = Vec.new()
+    a.push("pr")
+    a.push("list")
+    a.push("--state")
+    a.push(state.clone())
+    a.push("--json")
+    a.push("number,title,state,isDraft,labels,author")
+    a.push("--limit")
+    let n: std.bytes.Bytes = std.bytes.Bytes.new()
+    n.push_u64(limit)
+    a.push(n.to_str() ?? "")
+    a
+}
+
+pub fn pr_checkout_args(number: u64) -> Vec<str> {
+    let a: Vec<str> = Vec.new()
+    a.push("pr")
+    a.push("checkout")
+    let n: std.bytes.Bytes = std.bytes.Bytes.new()
+    n.push_u64(number)
+    a.push(n.to_str() ?? "")
+    a
+}
+
+pub fn issue_create_args(title: str, body: str) -> Vec<str> {
+    let a: Vec<str> = Vec.new()
+    a.push("issue")
+    a.push("create")
+    a.push("--title")
+    a.push(title.clone())
+    a.push("--body")
+    a.push(body.clone())
+    a
+}
+
+pub fn issue_close_args(number: u64) -> Vec<str> {
+    let a: Vec<str> = Vec.new()
+    a.push("issue")
+    a.push("close")
+    let n: std.bytes.Bytes = std.bytes.Bytes.new()
+    n.push_u64(number)
+    a.push(n.to_str() ?? "")
+    a
+}
+
+/// Runs `gh <args>` in `cwd` with a 30 s budget. Needs `.Process`.
+pub fn run_gh(args: Vec<str>, cwd: str) -> std.sys.Output needs { std.sys.Process } fails { std.sys.IoError } {
+    let cmd: std.sys.Command = std.sys.command("gh")
+    cmd.args = args.clone()
+    cmd.cwd = cwd.clone()
+    cmd.timeout_ns = 30_000_000_000u64
+    std.sys.Process.run_status(cmd)?
+}
+
+/// True when `gh --version` exits 0.
+pub fn gh_available() -> bool needs { std.sys.Process } {
+    let a: Vec<str> = Vec.new()
+    a.push("--version")
+    try {
+        is_ok(run_gh(a, "")?)
+    } catch {
+        std.sys.IoError { .. } => false,
+    }
+}
+
+/// True when `gh auth status` exits 0. Never leaks credential material:
+/// only the exit status is consulted, stdout/stderr are discarded.
+pub fn gh_authenticated() -> bool needs { std.sys.Process } {
+    let a: Vec<str> = Vec.new()
+    a.push("auth")
+    a.push("status")
+    try {
+        is_ok(run_gh(a, "")?)
+    } catch {
+        std.sys.IoError { .. } => false,
+    }
+}

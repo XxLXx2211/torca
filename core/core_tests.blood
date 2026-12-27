@@ -1,0 +1,108 @@
+namespace orbitcore
+
+test "parse_status porcelain" {
+    let v: Vec<StatusEntry> = parse_status("M  staged.txt\n M unstaged.txt\nMM both.txt\n?? new.txt\nR  old.txt -> renamed.txt\n")
+    assert v.len() == 5u64
+    assert v[0].path == "staged.txt" && v[0].staged == "M" && v[0].unstaged == " "
+    assert v[1].path == "unstaged.txt" && v[1].staged == " " && v[1].unstaged == "M"
+    assert v[3].path == "new.txt" && v[3].staged == "?"
+    assert v[4].path == "renamed.txt" && v[4].orig_path == "old.txt" && v[4].staged == "R"
+    assert parse_status("").len() == 0u64
+}
+
+test "parse_branches marks current" {
+    let v: Vec<Branch> = parse_branches("* main\n  dev\n  feature/x\n")
+    assert v.len() == 3u64
+    assert v[0].name == "main" && v[0].current
+    assert v[1].name == "dev" && !v[1].current
+    assert v[2].name == "feature/x"
+}
+
+test "parse_log pipes" {
+    let v: Vec<Commit> = parse_log("abc123|fix bug|Ada\ndef456|feat: x|Bob\n")
+    assert v.len() == 2u64
+    assert v[0].hash == "abc123" && v[0].subject == "fix bug" && v[0].author == "Ada"
+}
+
+test "parse_worktrees porcelain" {
+    let text: str = "worktree /home/u/proj\nHEAD aaaa1111\nbranch refs/heads/main\n\nworktree /home/u/proj-wt\nHEAD bbbb2222\nbranch refs/heads/feat\n"
+    let v: Vec<Worktree> = parse_worktrees(text)
+    assert v.len() == 2u64
+    assert v[0].path == "/home/u/proj" && v[0].branch == "main" && v[0].head == "aaaa1111"
+    assert v[1].path == "/home/u/proj-wt" && v[1].branch == "feat"
+}
+
+test "git arg builders" {
+    let a: Vec<str> = worktree_add_args("../wt", "feat")
+    assert a.len() == 4u64 && a[0] == "worktree" && a[1] == "add" && a[2] == "../wt" && a[3] == "feat"
+    let c: Vec<str> = commit_args("hello")
+    assert c[0] == "commit" && c[1] == "-m" && c[2] == "hello"
+    let s: Vec<str> = status_args()
+    assert s[0] == "status" && s[1] == "--porcelain=v1"
+}
+
+test "shell picking windows order" {
+    let all: Vec<str> = Vec.new()
+    all.push("cmd")
+    all.push("powershell")
+    all.push("pwsh")
+    assert pick_windows_shell(all) == "pwsh"
+    let only_cmd: Vec<str> = Vec.new()
+    only_cmd.push("cmd")
+    assert pick_windows_shell(only_cmd) == "cmd"
+    assert pick_windows_shell(Vec.new()) == ""
+}
+
+test "shell picking unix env wins then zsh bash sh" {
+    let avail: Vec<str> = Vec.new()
+    avail.push("bash")
+    avail.push("zsh")
+    avail.push("/usr/bin/fish")
+    assert pick_unix_shell("/usr/bin/fish", avail) == "/usr/bin/fish"
+    assert pick_unix_shell("", avail) == "zsh"
+    let only_bash: Vec<str> = Vec.new()
+    only_bash.push("bash")
+    assert pick_unix_shell("", only_bash) == "bash"
+    assert pick_unix_shell("/opt/custom", Vec.new()) == "/opt/custom"
+}
+
+test "parse_config minimal toml subset" {
+    let cfg: OrbitConfig = parse_config("# comment\nshell = \"zsh\"\nscrollback_lines = 5000\ntheme = \"light\"\ngit_panel_open = true\nunknown_key = 1\n")
+    assert cfg.shell == "zsh"
+    assert cfg.scrollback_lines == 5000u64
+    assert cfg.theme == "light"
+    assert cfg.git_panel_open
+    let dflt: OrbitConfig = parse_config("")
+    assert dflt.scrollback_lines == 10000u64 && dflt.theme == "dark" && !dflt.git_panel_open
+}
+
+test "parse_issues json fixture" {
+    let v: Vec<GhIssue> = parse_issues("[{\"number\":7,\"title\":\"Bug\",\"state\":\"OPEN\",\"labels\":[{\"name\":\"bug\"}],\"author\":{\"login\":\"ada\"}}]")?
+    assert v.len() == 1u64
+    assert v[0].number == 7u64 && v[0].title == "Bug" && v[0].state == "OPEN"
+    assert v[0].labels.len() == 1u64 && v[0].labels[0].name == "bug"
+    assert v[0].author.login == "ada"
+}
+
+test "parse_prs json fixture with isDraft" {
+    let v: Vec<GhPr> = parse_prs("[{\"number\":3,\"title\":\"Feat\",\"state\":\"OPEN\",\"isDraft\":true,\"labels\":[],\"author\":{\"login\":\"bob\"}}]")?
+    assert v.len() == 1u64
+    assert v[0].number == 3u64 && v[0].is_draft && v[0].author.login == "bob"
+}
+
+test "github arg builders" {
+    let a: Vec<str> = pr_checkout_args(42u64)
+    assert a.len() == 3u64 && a[0] == "pr" && a[1] == "checkout" && a[2] == "42"
+    let b: Vec<str> = issue_create_args("t", "body")
+    assert b[0] == "issue" && b[1] == "create" && b[3] == "t"
+    let c: Vec<str> = pr_list_args("open", 10u64)
+    assert c.len() == 8u64 && c[7] == "10"
+}
+
+test "ssh and plugin seams" {
+    let a: Vec<str> = ssh_args("user@host", "ls")
+    assert a.len() == 2u64 && a[0] == "user@host" && a[1] == "ls"
+    assert ssh_args("host", "").len() == 1u64
+    let caps: Vec<str> = plugin_capabilities()
+    assert caps.len() == 4u64 && caps[0] == "terminal.read"
+}

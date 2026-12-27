@@ -1,0 +1,122 @@
+/// Shell selection and minimal config parsing.
+/// Windows order: pwsh > powershell > cmd. Unix order: $SHELL > zsh > bash > sh.
+namespace orbitcore
+
+/// Picks the first candidate present in `available` (bare program names).
+/// Returns "" when none is present (caller then surfaces an error).
+pub fn pick_windows_shell(available: Vec<str>) -> str {
+    for cand in ["pwsh", "powershell", "cmd"] {
+        if available.contains(cand) {
+            return cand.clone()
+        }
+    }
+    ""
+}
+
+/// Unix: explicit $SHELL wins when present in `available`; otherwise
+/// zsh > bash > sh among available. Empty $SHELL means unset.
+pub fn pick_unix_shell(shell_env: str, available: Vec<str>) -> str {
+    if shell_env.len() > 0u64 && available.contains(shell_env) {
+        return shell_env.clone()
+    }
+    for cand in ["zsh", "bash", "sh"] {
+        if available.contains(cand) {
+            return cand.clone()
+        }
+    }
+    if shell_env.len() > 0u64 {
+        shell_env.clone()
+    } else {
+        ""
+    }
+}
+
+/// Default shell for the running target given what is available on PATH.
+pub fn default_shell(shell_env: str, available: Vec<str>) -> str {
+    if std.os.target() is .Windows {
+        pick_windows_shell(available)
+    } else {
+        pick_unix_shell(shell_env, available)
+    }
+}
+
+@derive(Eq, Show)
+pub struct OrbitConfig {
+    shell: str = "",
+    scrollback_lines: u64 = 10000u64,
+    theme: str = "dark",
+    git_panel_open: bool = false,
+}
+
+/// Minimal `key = value` config (TOML-compatible subset for our scalar keys).
+/// Unknown keys, comments (#) and blank lines are ignored.
+pub fn parse_config(text: str) -> OrbitConfig {
+    let cfg: OrbitConfig = OrbitConfig {}
+    for raw in text.lines() {
+        let line: str = raw.trim()
+        if line.len() == 0u64 || line.starts_with("#") {
+            continue
+        }
+        let eq: Option<u64> = find_char(line, "=")
+        let .Some(ix) = eq else {
+            continue
+        }
+        let key: str = line[0u64..ix].trim()
+        let val: str = line[ix + 1u64..line.len()].trim()
+        if val.len() >= 2u64 && val.starts_with("\"") && val.ends_with("\"") {
+            val = val[1u64..val.len() - 1u64].clone()
+        }
+        if key == "shell" {
+            cfg.shell = val
+        } else if key == "theme" {
+            cfg.theme = val
+        } else if key == "scrollback_lines" {
+            try {
+                cfg.scrollback_lines = std.text.parse_u64(val)?
+            } catch {
+                std.Malformed { .. } => {}
+                std.Overflow { .. } => {}
+            }
+        } else if key == "git_panel_open" {
+            cfg.git_panel_open = val == "true"
+        }
+    }
+    cfg
+}
+
+priv fn find_char(s: str, needle: str) -> Option<u64> {
+    let found: Option<u64> = .None
+    let i: u64 = 0u64
+    while i + 1u64 <= s.len() {
+        if s[i..i + 1u64] == needle {
+            return .Some(i)
+        }
+        i += 1u64
+    }
+    found
+}
+
+/// SSH seam (decided: SSH from the design, via the system `ssh` client inside the PTY).
+/// Builds the argument vector for `ssh [user@]host [command...]`; no SSH protocol
+/// is implemented in-process, so no new crypto surface is introduced.
+pub fn ssh_args(host: str, remote_command: str) -> Vec<str> {
+    let a: Vec<str> = Vec.new()
+    a.push(host.clone())
+    if remote_command.len() > 0u64 {
+        a.push(remote_command.clone())
+    }
+    a
+}
+
+/// Plugin seam (decided: frozen early): a plugin is an external subprocess speaking
+/// newline-delimited JSON on stdin/stdout, gated by the same caps/Grant model as
+/// Blood packages. The loader/versioning/trust layer is intentionally deferred;
+/// only the capability names are frozen here so Fase 1 UIs can reference them.
+pub fn plugin_capabilities() -> Vec<str> {
+    let a: Vec<str> = Vec.new()
+    a.push("terminal.read")
+    a.push("terminal.write")
+    a.push("git.read")
+    a.push("ui.notify")
+    a
+}
