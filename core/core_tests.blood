@@ -107,6 +107,53 @@ test "ssh and plugin seams" {
     assert caps.len() == 4u64 && caps[0] == "terminal.read"
 }
 
+test "git_sections groups changes branches commits and worktrees" {
+    let s: Vec<PanelSection> = git_sections("M  a.txt\n?? new.txt\n", "* main\n  dev\n", "abc|fix bug|Ada\n", "worktree /p\nHEAD h1\nbranch refs/heads/main\n")
+    assert s.len() == 4u64
+    assert panel_section_title(s[0]) == "Changes"
+    let changes: Vec<str> = panel_section_lines(s[0])
+    assert changes.len() == 2u64 && changes[0] == "M  a.txt" && changes[1] == "?? new.txt"
+    assert panel_section_title(s[1]) == "Branches"
+    assert panel_section_lines(s[1])[0] == "* main"
+    assert panel_section_title(s[2]) == "Recent commits"
+    assert panel_section_lines(s[2])[0] == "abc fix bug"
+    assert panel_section_title(s[3]) == "Worktrees"
+    assert panel_section_lines(s[3])[0] == "/p (main)"
+}
+
+test "git_sections omits empty groups and reports a clean tree" {
+    let s: Vec<PanelSection> = git_sections("", "* main\n", "", "")
+    assert s.len() == 2u64
+    assert panel_section_title(s[0]) == "Working tree clean"
+    assert panel_section_title(s[1]) == "Branches"
+    let empty: Vec<PanelSection> = git_sections("", "", "", "")
+    assert empty.len() == 1u64 && panel_section_title(empty[0]) == "Working tree clean"
+}
+
+test "github_sections lists pull requests before issues" {
+    let issues: str = "[{\"number\":7,\"title\":\"Bug\",\"state\":\"OPEN\",\"labels\":[],\"author\":{\"login\":\"ada\"}}]"
+    let prs: str = "[{\"number\":3,\"title\":\"Feat\",\"state\":\"OPEN\",\"isDraft\":true,\"labels\":[],\"author\":{\"login\":\"bob\"}}]"
+    let s: Vec<PanelSection> = github_sections(issues, prs)
+    assert s.len() == 2u64
+    assert panel_section_title(s[0]) == "Pull Requests"
+    assert panel_section_lines(s[0])[0] == "#3 Feat [OPEN draft]"
+    assert panel_section_title(s[1]) == "Issues"
+    assert panel_section_lines(s[1])[0] == "#7 Bug [OPEN]"
+    let prs_only: Vec<PanelSection> = github_sections("", prs)
+    assert prs_only.len() == 1u64 && panel_section_title(prs_only[0]) == "Pull Requests"
+    let none: Vec<PanelSection> = github_sections("[]", "[]")
+    assert none.len() == 0u64
+}
+
+test "remote git arg builders" {
+    let p: Vec<str> = push_args()
+    assert p.len() == 1u64 && p[0] == "push"
+    let q: Vec<str> = pull_args()
+    assert q.len() == 1u64 && q[0] == "pull"
+    let f: Vec<str> = fetch_args()
+    assert f.len() == 1u64 && f[0] == "fetch"
+}
+
 test "panel line formatters" {
     let s: Vec<str> = status_lines(parse_status("M  a.txt\nR  old -> new.txt\n"))
     assert s.len() == 2u64 && s[0] == "M  a.txt" && s[1] == "R  old -> new.txt"

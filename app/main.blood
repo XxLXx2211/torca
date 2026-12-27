@@ -4133,77 +4133,84 @@ priv fn bt_open_palette(mut win: BtWin, km: BtKeymap) needs { ui.WindowHost } {
 }
 
 
-/// Torca: snapshot of git state for the Git panel (short timeout, never panics).
-priv fn bt_git_panel_lines(cwd: str) -> Vec<str> needs { std.sys.Process } {
-    let out: Vec<str> = Vec.new()
+/// Torca: snapshot of git state for the Git sidebar view, grouped into sections by
+/// `orbitcore.git_sections` (short timeouts, never panics).
+priv fn bt_git_panel_sections(cwd: str) -> Vec<orbitcore.PanelSection> needs { std.sys.Process } {
+    let out: Vec<orbitcore.PanelSection> = Vec.new()
     try {
         let st: std.sys.Output = orbitcore.run_git_timeout(orbitcore.status_args(), cwd, 3_000_000_000u64)?
         if !orbitcore.is_ok(st) {
-            out.push("not a git repository")
+            out.push(orbitcore.panel_message_section("not a git repository"))
             return out
         }
-        let lines: Vec<str> = orbitcore.status_lines(orbitcore.parse_status(st.stdout.clone()))
-        if lines.len() == 0u64 {
-            lines.push("working tree clean")
-        }
+        let br_text: str = ""
         let br: std.sys.Output = orbitcore.run_git_timeout(orbitcore.branch_args(), cwd, 3_000_000_000u64)?
         if orbitcore.is_ok(br) {
-            for l in orbitcore.branch_lines(orbitcore.parse_branches(br.stdout.clone())).view_of() {
-                lines.push(l.clone())
-            }
+            br_text = br.stdout.clone()
         }
+        let log_text: str = ""
+        let lg: std.sys.Output = orbitcore.run_git_timeout(orbitcore.log_args(10u64), cwd, 3_000_000_000u64)?
+        if orbitcore.is_ok(lg) {
+            log_text = lg.stdout.clone()
+        }
+        let wt_text: str = ""
         let wt: std.sys.Output = orbitcore.run_git_timeout(orbitcore.worktree_list_args(), cwd, 3_000_000_000u64)?
         if orbitcore.is_ok(wt) {
-            for l in orbitcore.worktree_lines(orbitcore.parse_worktrees(wt.stdout.clone())).view_of() {
-                lines.push(l.clone())
-            }
+            wt_text = wt.stdout.clone()
         }
-        lines
+        orbitcore.git_sections(st.stdout.clone(), br_text, log_text, wt_text)
     } catch {
         std.sys.IoError { .. } => {
-            out.push("git unavailable")
+            out.push(orbitcore.panel_message_section("git unavailable"))
             out
         }
     }
 }
 
-priv fn bt_gh_panel_lines(cwd: str) -> Vec<str> needs { std.sys.Process } {
-    let out: Vec<str> = Vec.new()
+priv fn bt_gh_panel_sections(cwd: str) -> Vec<orbitcore.PanelSection> needs { std.sys.Process } {
+    let out: Vec<orbitcore.PanelSection> = Vec.new()
     if !orbitcore.gh_available() {
-        out.push("gh not installed")
+        out.push(orbitcore.panel_message_section("gh not installed"))
         return out
     }
     if !orbitcore.gh_authenticated() {
-        out.push("gh not authenticated (run: gh auth login)")
+        out.push(orbitcore.panel_message_section("gh not authenticated (run: gh auth login)"))
         return out
     }
     try {
+        let iss_text: str = ""
         let iss: std.sys.Output = orbitcore.run_gh_timeout(orbitcore.issue_list_args("open", 20u64), cwd, 5_000_000_000u64)?
         if orbitcore.is_ok(iss) {
-            for l in orbitcore.issue_lines(orbitcore.parse_issues(iss.stdout.clone())?).view_of() {
-                out.push(l.clone())
-            }
+            iss_text = iss.stdout.clone()
         }
+        let prs_text: str = ""
         let prs: std.sys.Output = orbitcore.run_gh_timeout(orbitcore.pr_list_args("open", 20u64), cwd, 5_000_000_000u64)?
         if orbitcore.is_ok(prs) {
-            for l in orbitcore.pr_lines(orbitcore.parse_prs(prs.stdout.clone())?).view_of() {
-                out.push(l.clone())
-            }
+            prs_text = prs.stdout.clone()
         }
-        if out.len() == 0u64 {
-            out.push("no open issues or PRs")
+        let sections: Vec<orbitcore.PanelSection> = orbitcore.github_sections(iss_text, prs_text)
+        if sections.len() == 0u64 {
+            out.push(orbitcore.panel_message_section("no open issues or PRs"))
+            out
+        } else {
+            sections
         }
-        out
     } catch {
         std.sys.IoError { .. } => {
-            out.push("gh unavailable")
-            out
-        }
-        std.json.Bad { .. } => {
-            out.push("gh output unparsable")
+            out.push(orbitcore.panel_message_section("gh unavailable"))
             out
         }
     }
+}
+
+/// Closes every sidebar view and drops any pending explorer edit/delete state.
+/// Opening a view funnels through here first so the sidebar shows exactly one view.
+priv fn bt_close_sidebar_views(mut app: BtApp, wi: u64) {
+    app.wins[wi].model.explorer_open = false
+    app.wins[wi].model.git_open = false
+    app.wins[wi].model.gh_open = false
+    app.wins[wi].model.explorer_edit = .None
+    app.wins[wi].model.explorer_delete_pending = ""
 }
 
 priv fn bt_toggle_git_panel(mut app: BtApp, win_id: u64) needs { std.sys.Process } {
@@ -4212,7 +4219,8 @@ priv fn bt_toggle_git_panel(mut app: BtApp, win_id: u64) needs { std.sys.Process
             app.wins[wi].model.git_open = false
         } else {
             let cwd: str = bt_focused_cwd(app, win_id)
-            app.wins[wi].model.git_lines = bt_git_panel_lines(cwd)
+            bt_close_sidebar_views(mut app, wi)
+            app.wins[wi].model.git_sections = bt_git_panel_sections(cwd)
             app.wins[wi].model.git_open = true
         }
         app.wins[wi].model.dirty = true
@@ -4225,7 +4233,8 @@ priv fn bt_toggle_github_panel(mut app: BtApp, win_id: u64) needs { std.sys.Proc
             app.wins[wi].model.gh_open = false
         } else {
             let cwd: str = bt_focused_cwd(app, win_id)
-            app.wins[wi].model.gh_lines = bt_gh_panel_lines(cwd)
+            bt_close_sidebar_views(mut app, wi)
+            app.wins[wi].model.gh_sections = bt_gh_panel_sections(cwd)
             app.wins[wi].model.gh_open = true
         }
         app.wins[wi].model.dirty = true
@@ -4236,7 +4245,8 @@ priv fn bt_toggle_github_panel(mut app: BtApp, win_id: u64) needs { std.sys.Proc
 priv fn bt_toggle_git_panel_refresh(mut app: BtApp, win_id: u64) needs { std.sys.Process } {
     if bt_find_win_idx(app.wins.view_of(), win_id) is .Some(wi) {
         let cwd: str = bt_focused_cwd(app, win_id)
-        app.wins[wi].model.git_lines = bt_git_panel_lines(cwd)
+        bt_close_sidebar_views(mut app, wi)
+        app.wins[wi].model.git_sections = bt_git_panel_sections(cwd)
         app.wins[wi].model.git_open = true
         app.wins[wi].model.dirty = true
     }
@@ -4245,7 +4255,8 @@ priv fn bt_toggle_git_panel_refresh(mut app: BtApp, win_id: u64) needs { std.sys
 priv fn bt_toggle_github_panel_refresh(mut app: BtApp, win_id: u64) needs { std.sys.Process } {
     if bt_find_win_idx(app.wins.view_of(), win_id) is .Some(wi) {
         let cwd: str = bt_focused_cwd(app, win_id)
-        app.wins[wi].model.gh_lines = bt_gh_panel_lines(cwd)
+        bt_close_sidebar_views(mut app, wi)
+        app.wins[wi].model.gh_sections = bt_gh_panel_sections(cwd)
         app.wins[wi].model.gh_open = true
         app.wins[wi].model.dirty = true
     }
@@ -4290,6 +4301,7 @@ priv fn bt_toggle_explorer(mut app: BtApp, win_id: u64, now_ns: u64) needs { std
         app.wins[wi].model.dirty = true
         return
     }
+    bt_close_sidebar_views(mut app, wi)
     app.wins[wi].model.explorer_open = true
     if app.wins[wi].model.explorer_root.is_empty() {
         app.wins[wi].model.explorer_root = bt_focused_cwd(app, win_id)
@@ -4450,7 +4462,29 @@ priv fn bt_git_stage_all(mut app: BtApp, win_id: u64) needs { std.sys.Process } 
         } catch {
             std.sys.IoError { .. } => {}
         }
-        app.wins[wi].model.git_lines = bt_git_panel_lines(cwd)
+        app.wins[wi].model.git_sections = bt_git_panel_sections(cwd)
+        app.wins[wi].model.dirty = true
+    }
+}
+
+/// Runs a remote git op (push/pull/fetch) with a 10 s budget, toasts the outcome as
+/// "<label> ok" / "<label> failed", then refreshes the cached Git view sections.
+priv fn bt_git_remote(mut app: BtApp, win_id: u64, args: Vec<str>, label: str, now_ns: u64) needs { std.sys.Process } {
+    if bt_find_win_idx(app.wins.view_of(), win_id) is .Some(wi) {
+        let cwd: str = bt_focused_cwd(app, win_id)
+        let ok: bool = false
+        try {
+            let out: std.sys.Output = orbitcore.run_git_timeout(args.clone(), cwd.clone(), 10_000_000_000u64)?
+            ok = orbitcore.is_ok(out)
+        } catch {
+            std.sys.IoError { .. } => {}
+        }
+        if ok {
+            bt_set_toast(mut app, win_id, "${label} ok", now_ns)
+        } else {
+            bt_set_toast(mut app, win_id, "${label} failed", now_ns)
+        }
+        app.wins[wi].model.git_sections = bt_git_panel_sections(cwd)
         app.wins[wi].model.dirty = true
     }
 }
@@ -4870,6 +4904,9 @@ priv fn bt_handle_msg(
         .OpenSettings => bt_exec_action(mut app, win_id, BtAction.OpenSettings, mux, now_ns),
         .OpenPalette => bt_exec_action(mut app, win_id, BtAction.OpenPalette, mux, now_ns),
         .GitRefresh => bt_toggle_git_panel_refresh(mut app, win_id),
+        .GitPush => bt_git_remote(mut app, win_id, orbitcore.push_args(), "Push", now_ns),
+        .GitPull => bt_git_remote(mut app, win_id, orbitcore.pull_args(), "Pull", now_ns),
+        .GitFetch => bt_git_remote(mut app, win_id, orbitcore.fetch_args(), "Fetch", now_ns),
         .GhRefresh => bt_toggle_github_panel_refresh(mut app, win_id),
         .ExplorerRefresh => bt_explorer_refresh(mut app, win_id, now_ns),
         .ExplorerUp => bt_explorer_up(mut app, win_id, now_ns),

@@ -32,6 +32,36 @@ pub struct Worktree {
     branch: str,
 }
 
+/// One titled group of display lines for a sidebar panel view. Fields stay
+/// private outside `orbitcore` (like the other structs here), so host/chrome
+/// code reads them through `panel_section_title` / `panel_section_lines` and
+/// builds single-message sections through `panel_section`.
+@derive(Eq, Show)
+pub struct PanelSection {
+    title: str,
+    lines: Vec<str>,
+}
+
+pub fn panel_section(title: str, lines: Vec<str>) -> PanelSection {
+    PanelSection { title: title.clone(), lines: lines.clone() }
+}
+
+/// Single muted-message section ("not a git repository", "gh not installed").
+/// The message is the title with no lines; the draw layer renders line-less
+/// sections as one muted line rather than a header.
+pub fn panel_message_section(text: str) -> PanelSection {
+    let lines: Vec<str> = Vec.new()
+    PanelSection { title: text.clone(), lines }
+}
+
+pub fn panel_section_title(s: PanelSection) -> str {
+    s.title.clone()
+}
+
+pub fn panel_section_lines(s: PanelSection) -> Vec<str> {
+    s.lines.clone()
+}
+
 /// Parses `git status --porcelain=v1` lines ("XY path" / "XY orig -> path").
 pub fn parse_status(text: str) -> Vec<StatusEntry> {
     let out: Vec<StatusEntry> = Vec.new()
@@ -231,6 +261,51 @@ pub fn log_lines(commits: Vec<Commit>) -> Vec<str> {
         out.push("${c.hash} ${c.subject}")
     }
     out
+}
+
+/// Groups raw `git` outputs into sidebar sections: Changes, Branches, Recent
+/// commits, Worktrees. Empty groups are omitted; an empty status yields a
+/// single "Working tree clean" section (with no lines) instead of Changes.
+pub fn git_sections(status_text: str, branches_text: str, log_text: str, worktrees_text: str) -> Vec<PanelSection> {
+    let out: Vec<PanelSection> = Vec.new()
+    let changes: Vec<str> = status_lines(parse_status(status_text.clone()))
+    if changes.len() > 0u64 {
+        out.push(PanelSection { title: "Changes", lines: changes })
+    } else {
+        let clean_lines: Vec<str> = Vec.new()
+        out.push(PanelSection { title: "Working tree clean", lines: clean_lines })
+    }
+    let branches: Vec<str> = branch_lines(parse_branches(branches_text.clone()))
+    if branches.len() > 0u64 {
+        out.push(PanelSection { title: "Branches", lines: branches })
+    }
+    let commits: Vec<str> = log_lines(parse_log(log_text.clone()))
+    if commits.len() > 0u64 {
+        out.push(PanelSection { title: "Recent commits", lines: commits })
+    }
+    let wts: Vec<str> = worktree_lines(parse_worktrees(worktrees_text.clone()))
+    if wts.len() > 0u64 {
+        out.push(PanelSection { title: "Worktrees", lines: wts })
+    }
+    out
+}
+
+pub fn push_args() -> Vec<str> {
+    let a: Vec<str> = Vec.new()
+    a.push("push")
+    a
+}
+
+pub fn pull_args() -> Vec<str> {
+    let a: Vec<str> = Vec.new()
+    a.push("pull")
+    a
+}
+
+pub fn fetch_args() -> Vec<str> {
+    let a: Vec<str> = Vec.new()
+    a.push("fetch")
+    a
 }
 
 pub fn add_all_args() -> Vec<str> {

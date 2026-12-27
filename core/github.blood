@@ -147,6 +147,33 @@ pub fn issue_lines(issues: Vec<GhIssue>) -> Vec<str> {
     out
 }
 
+/// Groups raw `gh` JSON outputs into sidebar sections: Pull Requests first,
+/// then Issues. Empty or unparsable inputs are omitted rather than failing,
+/// so callers surface availability/auth states as their own message section
+/// before calling this.
+pub fn github_sections(issues_text: str, prs_text: str) -> Vec<PanelSection> {
+    let out: Vec<PanelSection> = Vec.new()
+    let prs: Vec<str> = Vec.new()
+    try {
+        prs = pr_lines(parse_prs(prs_text.clone())?)
+    } catch {
+        std.json.Bad { .. } => {}
+    }
+    if prs.len() > 0u64 {
+        out.push(PanelSection { title: "Pull Requests", lines: prs })
+    }
+    let issues: Vec<str> = Vec.new()
+    try {
+        issues = issue_lines(parse_issues(issues_text.clone())?)
+    } catch {
+        std.json.Bad { .. } => {}
+    }
+    if issues.len() > 0u64 {
+        out.push(PanelSection { title: "Issues", lines: issues })
+    }
+    out
+}
+
 pub fn pr_lines(prs: Vec<GhPr>) -> Vec<str> {
     let out: Vec<str> = Vec.new()
     for p in prs.view_of() {

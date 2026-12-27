@@ -1301,27 +1301,40 @@ test "settings header keeps tabs centered and disjoint from close and warning a1
     }
 }
 
-test "torca git/gh panels render their cached lines" {
+test "torca git sidebar view renders cached sections" {
     let m: BtWinModel = cht_model()
-    assert !m.git_open && !m.gh_open
+    assert !m.git_open && !m.gh_open && !m.explorer_open
     let (_, closed) = cht_render_a11y(m)
-    assert !closed.contains("Git")
+    assert !closed.contains("Source Control")
     m.git_open = true
-    m.git_lines.push("M  torca.txt")
-    m.git_lines.push("* main")
+    m.git_sections = orbitcore.git_sections("M  torca.txt\n", "* main\n", "", "")
     let (_, shown) = cht_render_a11y(m)
-    assert shown.contains("Git")
+    assert shown.contains("Source Control")
+    assert shown.contains("Changes")
     assert shown.contains("M  torca.txt")
+    assert shown.contains("main")
+    assert !m.gh_open && !m.explorer_open
+    assert bt_left_chrome_w(m) == BT_TAB_RAIL_W_PT + BT_SIDEBAR_W_PT
 }
 
-test "torca github panel renders cached lines independently of git panel" {
+test "torca github sidebar view renders cached sections independently of git panel" {
     let m: BtWinModel = cht_model()
     m.gh_open = true
-    m.gh_lines.push("#7 Bug [OPEN]")
+    m.gh_sections = orbitcore.github_sections("[{\"number\":7,\"title\":\"Bug\",\"state\":\"OPEN\",\"labels\":[],\"author\":{\"login\":\"ada\"}}]", "[]")
     let (_, shown) = cht_render_a11y(m)
     assert shown.contains("GitHub")
+    assert shown.contains("Issues")
     assert shown.contains("#7 Bug [OPEN]")
     assert !m.git_open
+    assert bt_left_chrome_w(m) == BT_TAB_RAIL_W_PT + BT_SIDEBAR_W_PT
+}
+
+test "sidebar shows no view and consumes only the rail when every view is closed" {
+    let m: BtWinModel = cht_model()
+    assert bt_left_chrome_w(m) == BT_TAB_RAIL_W_PT
+    let (_, shown) = cht_render_a11y(m)
+    assert !shown.contains("Source Control")
+    assert !shown.contains("GitHub")
 }
 
 test "explorer_join rejects escaping names and explorer_parent and basename walk the root" {
@@ -1379,7 +1392,7 @@ test "explorer sidebar hides when closed and renders cached entries plus the edi
     scene.invalidate()
     let _ = scene.step_with(m, mut shell, text, bt_draw_window)
     let .Some(panel) = scene.rect_of(explorer_id) else { assert false; return }
-    assert panel.w == BT_EXPLORER_W_PT
+    assert panel.w == BT_SIDEBAR_W_PT
     assert panel.x == BT_TAB_RAIL_W_PT
     assert node_text_equals(scene, explorer_id.child("explorer_header").child("explorer_title"), "proj")
     let list_id = explorer_id.child("explorer_list")
