@@ -4168,13 +4168,13 @@ priv fn bt_gh_panel_lines(cwd: str) -> Vec<str> needs { std.sys.Process } {
         return out
     }
     try {
-        let iss: std.sys.Output = orbitcore.run_gh(orbitcore.issue_list_args("open", 20u64), cwd)?
+        let iss: std.sys.Output = orbitcore.run_gh_timeout(orbitcore.issue_list_args("open", 20u64), cwd, 5_000_000_000u64)?
         if orbitcore.is_ok(iss) {
             for l in orbitcore.issue_lines(orbitcore.parse_issues(iss.stdout.clone())?).view_of() {
                 out.push(l.clone())
             }
         }
-        let prs: std.sys.Output = orbitcore.run_gh(orbitcore.pr_list_args("open", 20u64), cwd)?
+        let prs: std.sys.Output = orbitcore.run_gh_timeout(orbitcore.pr_list_args("open", 20u64), cwd, 5_000_000_000u64)?
         if orbitcore.is_ok(prs) {
             for l in orbitcore.pr_lines(orbitcore.parse_prs(prs.stdout.clone())?).view_of() {
                 out.push(l.clone())

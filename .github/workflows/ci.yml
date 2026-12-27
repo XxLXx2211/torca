@@ -16,10 +16,9 @@ jobs:
       - name: Install Blood 0.0.25
         run: |
           curl -fsSL -o blood.tar.gz https://github.com/anomalyco/blood/releases/download/v0.0.25/blood-0.0.25-linux-x86_64.tar.gz
-          tar -xzf blood.tar.gz
-          mkdir -p "$HOME/.blood/bin"
-          find . -name blood -type f -exec install -m 0755 {} "$HOME/.blood/bin/blood" \;
-          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+          mkdir -p "$HOME/blood-dist"
+          tar -xzf blood.tar.gz -C "$HOME/blood-dist"
+          echo "$HOME/blood-dist" >> "$GITHUB_PATH"
       - name: Fetch packages, check and test
         run: |
           blood pkg fetch
@@ -45,9 +44,7 @@ jobs:
           Invoke-WebRequest -Uri https://github.com/anomalyco/blood/releases/download/v0.0.25/blood-0.0.25-windows-x86_64.zip -OutFile blood.zip
           Expand-Archive blood.zip -DestinationPath blood-dist
           $exe = Get-ChildItem -Recurse blood-dist -Filter blood.exe | Select-Object -First 1
-          New-Item -ItemType Directory -Force "$env:USERPROFILE\.blood\bin" | Out-Null
-          Copy-Item $exe.FullName "$env:USERPROFILE\.blood\bin\blood.exe"
-          echo "$env:USERPROFILE\.blood\bin" >> $env:GITHUB_PATH
+          echo $exe.DirectoryName >> $env:GITHUB_PATH
       - name: Fetch packages, check and test
         shell: pwsh
         run: |

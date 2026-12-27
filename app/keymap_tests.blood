@@ -250,6 +250,10 @@ test "km_normalize_host_key and km_match_event normalize keys and gate auto-repe
     let km_other: BtKeymap = km_default(other)
     assert km_match_event(km_other, kmt_key_ev(KMT_MOD_PRIMARY | KMT_MOD_SHIFT, 116i32), other) == .Some(BtAction.NewTab)
     assert km_match_event(km_other, kmt_key_ev(KMT_MOD_PRIMARY | KMT_MOD_SHIFT, 103i32), other) == .Some(BtAction.ToggleGitPanel)
+    let km_mac2: BtKeymap = km_default(mac)
+    assert km_match_event(km_mac2, kmt_key_ev(KMT_MOD_PRIMARY | KMT_MOD_SHIFT, 103i32), mac) == .Some(BtAction.ToggleGitPanel)
+    assert km_match_event(km_mac2, kmt_key_ev(KMT_MOD_PRIMARY | KMT_MOD_SHIFT, 104i32), mac) == .Some(BtAction.ToggleGitHubPanel)
+    assert km_match_event(km_mac2, kmt_key_ev(KMT_MOD_PRIMARY | KMT_MOD_SHIFT | ui.engine.MOD_REPEAT, 104i32), mac) is .None
     assert km_match_event(km_other, kmt_key_ev(KMT_MOD_PRIMARY | KMT_MOD_SHIFT, 104i32), other) == .Some(BtAction.ToggleGitHubPanel)
     assert km_match_event(km_other, kmt_key_ev(KMT_MOD_PRIMARY | KMT_MOD_SHIFT | ui.engine.MOD_REPEAT, 103i32), other) is .None
     assert km_match_event(km_other, kmt_key_ev(KMT_MOD_PRIMARY, ui.engine.HOST_KEY_TAB), other) == .Some(BtAction.NextTab)

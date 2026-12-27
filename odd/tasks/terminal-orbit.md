@@ -26,7 +26,7 @@ Specs are quoted verbatim from the user's request. Tasks link S# only; read unti
 - T2 core/git module: status/branches/log/worktrees parse + subprocess wrappers + tests. Links S6,S7,S13. Route: inline.
 - T3 core/github module: gh detection + issues/PRs JSON parse + command builders + tests. Links S8,S9,S13. Route: inline.
 - T4 core/shell+config: shell detection Win/Linux, minimal config parse + tests. Links S2,S10. Route: inline.
-- T5 UI Git panel integration in app chrome (Ctrl+Shift+G) + operations wiring. Links S6,S7,S11. Route: pending design pass over bterm chrome/main.
+- T5 UI Git panel (Ctrl+Shift+G) + GitHub panel (Ctrl+Shift+H) in app chrome, wired to orbitcore. Links S6,S8,S11. Route: inline. Done: toggle+refresh+Stage all; commit-dialog/branch-click deferred. CI: ubuntu+windows workflows.
 - T6 Docs: README, architecture, user guide, CHANGELOG, roadmap. Links S11,S12. Route: inline.
 - T7 Windows build/packaging verification. Links S13,S15. Route: blocked on Windows SDK host/CI (see Log).
 
@@ -35,4 +35,6 @@ Specs are quoted verbatim from the user's request. Tasks link S# only; read unti
 - L2 Fase 0 evidence (Blood 0.0.25): pkg/pty real PTY (posix_openpt/setsid/TIOCSWINSZ; Windows ConPTY), pkg/vt full emulator, pkg/ui native GUI, pkg/ui.terminal pane (needs caps+grants), pkg/git early read-only (insufficient for write ops -> git/gh subprocess). Verifier gentle-ai-verify: claims MET with naming fixes (std.sys.spawn_io; pkg/git reads but does not manage worktrees).
 - L3 Key discovery: upstream Blood repo ships apps/bterm (~27k lines, MIT) implementing multi-window/tab/split PTY terminal, palette, themes, TOML config. Decision: vendor it as the terminal/UI base; terminal-orbit adds core/git, core/github, shell/config, Git panel, SSH seams. Vendored standalone in /tmp/bterm-test: blood check ok, blood test 149/149 passed (before copying into this repo).
 - L4 Windows cross-build: `blood build --target windows-x64` accepted, reached native link, failed only on missing host Windows SDK libs (kernel32.lib etc. via lld-link). Windows link UNPROVEN on this machine.
-- L5 Repo: public GitHub repo "torca" created with user's gh (XxLXx2211/torca), first commit 87b23cc pushed. Tests mandated from Phase 1: blood test 162/162 (149 upstream bterm + 13 orbitcore). Local env cannot open a window (no Wayland/XCB headers) and Windows cross-build needs a Windows SDK host.
+
+- L5 Repo: public GitHub repo "torca" (XxLXx2211/torca), tests from Phase 1 (165/165 at panels slice).
+- L6 CI root cause: Blood tarball must keep `blood` beside `std-store/`; copying only the binary leaves std unbound in fresh runners. Fixed in workflow install steps.

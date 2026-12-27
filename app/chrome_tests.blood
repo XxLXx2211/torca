@@ -1305,3 +1305,13 @@ test "torca git/gh panels render their cached lines" {
     assert shown.contains("Git")
     assert shown.contains("M  torca.txt")
 }
+
+test "torca github panel renders cached lines independently of git panel" {
+    let m: BtWinModel = cht_model()
+    m.gh_open = true
+    m.gh_lines.push("#7 Bug [OPEN]")
+    let (_, shown) = cht_render_a11y(m)
+    assert shown.contains("GitHub")
+    assert shown.contains("#7 Bug [OPEN]")
+    assert !m.git_open
+}
