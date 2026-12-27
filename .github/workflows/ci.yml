@@ -20,8 +20,9 @@ jobs:
           mkdir -p "$HOME/.blood/bin"
           find . -name blood -type f -exec install -m 0755 {} "$HOME/.blood/bin/blood" \;
           echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
-      - name: Check and test
+      - name: Fetch packages, check and test
         run: |
+          blood pkg fetch
           blood check
           blood test
       - name: Build and screenshot (headless)
@@ -47,9 +48,10 @@ jobs:
           New-Item -ItemType Directory -Force "$env:USERPROFILE\.blood\bin" | Out-Null
           Copy-Item $exe.FullName "$env:USERPROFILE\.blood\bin\blood.exe"
           echo "$env:USERPROFILE\.blood\bin" >> $env:GITHUB_PATH
-      - name: Check and test
+      - name: Fetch packages, check and test
         shell: pwsh
         run: |
+          blood pkg fetch
           blood check
           blood test
       - name: Build Windows binary
