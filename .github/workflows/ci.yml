@@ -12,7 +12,7 @@ jobs:
       - name: Install GUI build headers
         run: |
           sudo apt-get update
-          sudo apt-get install -y clang libwayland-dev libxcb1-dev libxkbcommon-dev libgl1-mesa-dev mesa-vulkan-drivers libvulkan1 vulkan-tools xvfb unzip
+          sudo apt-get install -y clang libwayland-dev libxcb1-dev libxkbcommon-dev libgl1-mesa-dev mesa-vulkan-drivers libvulkan1 vulkan-tools xvfb unzip weston libxkbcommon-x11-0
       - name: Install Blood 0.0.25
         run: |
           curl -fsSL -o blood.tar.gz https://github.com/anomalyco/blood/releases/download/v0.0.25/blood-0.0.25-linux-x86_64.tar.gz
@@ -40,7 +40,7 @@ jobs:
       - name: Install GUI build headers
         run: |
           sudo apt-get update
-          sudo apt-get install -y clang libwayland-dev libxcb1-dev libxkbcommon-dev libgl1-mesa-dev mesa-vulkan-drivers libvulkan1 vulkan-tools xvfb unzip
+          sudo apt-get install -y clang libwayland-dev libxcb1-dev libxkbcommon-dev libgl1-mesa-dev mesa-vulkan-drivers libvulkan1 vulkan-tools xvfb unzip weston libxkbcommon-x11-0
       - name: Install Blood 0.0.25
         run: |
           curl -fsSL -o blood.tar.gz https://github.com/anomalyco/blood/releases/download/v0.0.25/blood-0.0.25-linux-x86_64.tar.gz

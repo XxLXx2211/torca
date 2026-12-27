@@ -41,4 +41,15 @@ VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json LIBGL_ALWAYS_SOFTWARE=1 sh
 echo "--- retry with GL backend ---"
 WGPU_BACKEND=gl LIBGL_ALWAYS_SOFTWARE=1 shot && exit 0 || true
 echo "--- retry with default backend selection ---"
-LIBGL_ALWAYS_SOFTWARE=1 shot
+LIBGL_ALWAYS_SOFTWARE=1 shot && exit 0 || true
+echo "--- retry under weston headless (Wayland) ---"
+export XDG_RUNTIME_DIR=/tmp/xdg-runtime
+mkdir -p "$XDG_RUNTIME_DIR"
+weston --backend=headless-backend.so --socket=wayland-0 --idle-time=0 >weston.log 2>&1 &
+WPID=$!
+sleep 3
+cat weston.log || true
+WAYLAND_DISPLAY=wayland-0 VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json LIBGL_ALWAYS_SOFTWARE=1 ./torca-bin --demo --screenshot "$OLDPWD/torca-demo.png" && exit 0 || true
+kill $WPID || true
+echo "--- final retry: verbose ---"
+RUST_LOG=debug VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json LIBGL_ALWAYS_SOFTWARE=1 shot
