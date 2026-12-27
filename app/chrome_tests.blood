@@ -1292,3 +1292,16 @@ test "settings header keeps tabs centered and disjoint from close and warning a1
         assert warnings_a11y.x + warnings_a11y.w <= hdr.w + 0.01
     }
 }
+
+test "torca git/gh panels render their cached lines" {
+    let m: BtWinModel = cht_model()
+    assert !m.git_open && !m.gh_open
+    let (_, closed) = cht_render_a11y(m)
+    assert !closed.contains("Git")
+    m.git_open = true
+    m.git_lines.push("M  torca.txt")
+    m.git_lines.push("* main")
+    let (_, shown) = cht_render_a11y(m)
+    assert shown.contains("Git")
+    assert shown.contains("M  torca.txt")
+}

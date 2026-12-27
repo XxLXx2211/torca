@@ -106,3 +106,16 @@ test "ssh and plugin seams" {
     let caps: Vec<str> = plugin_capabilities()
     assert caps.len() == 4u64 && caps[0] == "terminal.read"
 }
+
+test "panel line formatters" {
+    let s: Vec<str> = status_lines(parse_status("M  a.txt\nR  old -> new.txt\n"))
+    assert s.len() == 2u64 && s[0] == "M  a.txt" && s[1] == "R  old -> new.txt"
+    let b: Vec<str> = branch_lines(parse_branches("* main\n  dev\n"))
+    assert b[0] == "* main" && b[1] == "  dev"
+    let w: Vec<str> = worktree_lines(parse_worktrees("worktree /p\nHEAD h1\nbranch refs/heads/main\n"))
+    assert w[0] == "/p (main)"
+    let l: Vec<str> = log_lines(parse_log("abc|msg|Ada\n"))
+    assert l[0] == "abc msg"
+    let g: Vec<str> = issue_lines(parse_issues("[{\"number\":1,\"title\":\"T\",\"state\":\"OPEN\",\"labels\":[],\"author\":{\"login\":\"x\"}}]")?)
+    assert g[0] == "#1 T [OPEN]"
+}

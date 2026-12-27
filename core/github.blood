@@ -134,3 +134,23 @@ pub fn gh_authenticated() -> bool needs { std.sys.Process } {
         std.sys.IoError { .. } => false,
     }
 }
+
+pub fn issue_lines(issues: Vec<GhIssue>) -> Vec<str> {
+    let out: Vec<str> = Vec.new()
+    for i in issues.view_of() {
+        out.push("#${i.number} ${i.title} [${i.state}]")
+    }
+    out
+}
+
+pub fn pr_lines(prs: Vec<GhPr>) -> Vec<str> {
+    let out: Vec<str> = Vec.new()
+    for p in prs.view_of() {
+        if p.is_draft {
+            out.push("#${p.number} ${p.title} [${p.state} draft]")
+        } else {
+            out.push("#${p.number} ${p.title} [${p.state}]")
+        }
+    }
+    out
+}

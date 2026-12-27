@@ -148,6 +148,9 @@ priv enum BtMsg {
     PalettePick(u64),
     ConfirmAccept,
     ConfirmCancel,
+    GitStageAll,
+    GitRefresh,
+    GhRefresh,
 }
 
 /// Active `OSC 9;4` progress bar state retained per pane.
@@ -199,6 +202,10 @@ priv struct BtWinModel {
     native_title: str,
     dirty: bool,
     pending_msgs: Vec<BtMsg>,
+    git_open: bool = false,
+    git_lines: Vec<str> = Vec.new(),
+    gh_open: bool = false,
+    gh_lines: Vec<str> = Vec.new(),
 }
 
 /// Compact theme snapshot carried across chrome draw helpers.
@@ -1452,6 +1459,8 @@ priv fn ch_command_symbol(action: BtAction) -> str {
         .ClearScrollback => "trash",
         .FontIncrease | .FontDecrease | .FontReset => "textformat.size",
         .Unbound | .OpenPalette | .SendText(_) => "command",
+        .ToggleGitPanel => "arrow.branch",
+        .ToggleGitHubPanel => "octocat",
     }
 }
 
@@ -2689,8 +2698,52 @@ priv fn bt_draw_confirm(
     }
 }
 
+priv fn bt_draw_torca_panels(m: BtWinModel, pal: ChPalette, bar_h: f32, mut v: ui.View<BtMsg>) {
+    if !m.git_open && !m.gh_open { return }
+    v.col("torca_panels_wrap", ui.Box {
+        h: .Fill, align: .End, gap: 8.0,
+        pad: ui.Insets { left: 10.0, top: bar_h + 8.0, right: 10.0, bottom: 0.0 },
+    }) { mut v =>
+        if m.git_open {
+            v.col("torca_git_panel", ui.Box {
+                w: .Fixed { pt: 340.0 }, gap: 6.0,
+                pad: ui.Insets { left: 12.0, top: 12.0, right: 12.0, bottom: 12.0 },
+                style: v.style(ui.Style { bg: .Some(ch_panel(pal)), radius: 10.0 }),
+            }) { mut v =>
+                v.text("torca_git_title", "Git", v.style(ui.Style {
+                    color: .Some(ch_ink(pal)), font: ui.Font.sized(13.0, ui.FACE_BOLD),
+                }))
+                v.text("torca_git_body", std.text.join(m.git_lines.clone(), "\n"), v.style(ui.Style {
+                    color: .Some(ch_ink(pal)), font: ui.Font.sized(12.0, ui.FACE_MEDIUM),
+                }))
+                v.row("torca_git_btns", ui.Box { gap: 8.0 }) { mut v =>
+                    v.button_box("torca_git_stage", "Stage all", .Hug, .Hug, v.style(ui.Style { bg: .Some(ch_panel(pal)) }), .GitStageAll)
+                    v.button_box("torca_git_refresh", "Refresh", .Hug, .Hug, v.style(ui.Style { bg: .Some(ch_panel(pal)) }), .GitRefresh)
+                }
+            }
+        }
+        if m.gh_open {
+            v.col("torca_gh_panel", ui.Box {
+                w: .Fixed { pt: 340.0 }, gap: 6.0,
+                pad: ui.Insets { left: 12.0, top: 12.0, right: 12.0, bottom: 12.0 },
+                style: v.style(ui.Style { bg: .Some(ch_panel(pal)), radius: 10.0 }),
+            }) { mut v =>
+                v.text("torca_gh_title", "GitHub", v.style(ui.Style {
+                    color: .Some(ch_ink(pal)), font: ui.Font.sized(13.0, ui.FACE_BOLD),
+                }))
+                v.text("torca_gh_body", std.text.join(m.gh_lines.clone(), "\n"), v.style(ui.Style {
+                    color: .Some(ch_ink(pal)), font: ui.Font.sized(12.0, ui.FACE_MEDIUM),
+                }))
+                v.button_box("torca_gh_refresh", "Refresh", .Hug, .Hug, v.style(ui.Style { bg: .Some(ch_panel(pal)) }), .GhRefresh)
+            }
+        }
+    }
+}
+
 /// Renders the complete window tree: root background, chrome bar, split panes, bell flash,
 /// non-blocking toast/config pills, and any active modal overlay.
+/// Torca side panel (Git / GitHub): read-only lines refreshed on toggle.
+/// Independent booleans (not BtOverlay) so terminal typing is never modal-captured.
 priv fn bt_draw_window(m: BtWinModel, mut v: ui.View<BtMsg>) {
     let pal: ChPalette = ChPalette {
         bg: m.theme.bg,
@@ -2728,6 +2781,7 @@ priv fn bt_draw_window(m: BtWinModel, mut v: ui.View<BtMsg>) {
             }
         }
         bt_draw_toasts(m, pal, bar_h, mut v)
+        bt_draw_torca_panels(m, pal, bar_h, mut v)
         match m.overlay {
             .None => {}
             .Palette { query, selected } => bt_draw_palette(m, pal, query, selected, mut v),

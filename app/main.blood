@@ -4122,6 +4122,138 @@ priv fn bt_open_palette(mut win: BtWin, km: BtKeymap) needs { ui.WindowHost } {
     win.model.dirty = true
 }
 
+
+/// Torca: snapshot of git state for the Git panel (short timeout, never panics).
+priv fn bt_git_panel_lines(cwd: str) -> Vec<str> needs { std.sys.Process } {
+    let out: Vec<str> = Vec.new()
+    try {
+        let st: std.sys.Output = orbitcore.run_git_timeout(orbitcore.status_args(), cwd, 3_000_000_000u64)?
+        if !orbitcore.is_ok(st) {
+            out.push("not a git repository")
+            return out
+        }
+        let lines: Vec<str> = orbitcore.status_lines(orbitcore.parse_status(st.stdout.clone()))
+        if lines.len() == 0u64 {
+            lines.push("working tree clean")
+        }
+        let br: std.sys.Output = orbitcore.run_git_timeout(orbitcore.branch_args(), cwd, 3_000_000_000u64)?
+        if orbitcore.is_ok(br) {
+            for l in orbitcore.branch_lines(orbitcore.parse_branches(br.stdout.clone())).view_of() {
+                lines.push(l.clone())
+            }
+        }
+        let wt: std.sys.Output = orbitcore.run_git_timeout(orbitcore.worktree_list_args(), cwd, 3_000_000_000u64)?
+        if orbitcore.is_ok(wt) {
+            for l in orbitcore.worktree_lines(orbitcore.parse_worktrees(wt.stdout.clone())).view_of() {
+                lines.push(l.clone())
+            }
+        }
+        lines
+    } catch {
+        std.sys.IoError { .. } => {
+            out.push("git unavailable")
+            out
+        }
+    }
+}
+
+priv fn bt_gh_panel_lines(cwd: str) -> Vec<str> needs { std.sys.Process } {
+    let out: Vec<str> = Vec.new()
+    if !orbitcore.gh_available() {
+        out.push("gh not installed")
+        return out
+    }
+    if !orbitcore.gh_authenticated() {
+        out.push("gh not authenticated (run: gh auth login)")
+        return out
+    }
+    try {
+        let iss: std.sys.Output = orbitcore.run_gh(orbitcore.issue_list_args("open", 20u64), cwd)?
+        if orbitcore.is_ok(iss) {
+            for l in orbitcore.issue_lines(orbitcore.parse_issues(iss.stdout.clone())?).view_of() {
+                out.push(l.clone())
+            }
+        }
+        let prs: std.sys.Output = orbitcore.run_gh(orbitcore.pr_list_args("open", 20u64), cwd)?
+        if orbitcore.is_ok(prs) {
+            for l in orbitcore.pr_lines(orbitcore.parse_prs(prs.stdout.clone())?).view_of() {
+                out.push(l.clone())
+            }
+        }
+        if out.len() == 0u64 {
+            out.push("no open issues or PRs")
+        }
+        out
+    } catch {
+        std.sys.IoError { .. } => {
+            out.push("gh unavailable")
+            out
+        }
+        std.json.Bad { .. } => {
+            out.push("gh output unparsable")
+            out
+        }
+    }
+}
+
+priv fn bt_toggle_git_panel(mut app: BtApp, win_id: u64) needs { std.sys.Process } {
+    if bt_find_win_idx(app.wins.view_of(), win_id) is .Some(wi) {
+        if app.wins[wi].model.git_open {
+            app.wins[wi].model.git_open = false
+        } else {
+            let cwd: str = bt_focused_cwd(app, win_id)
+            app.wins[wi].model.git_lines = bt_git_panel_lines(cwd)
+            app.wins[wi].model.git_open = true
+        }
+        app.wins[wi].model.dirty = true
+    }
+}
+
+priv fn bt_toggle_github_panel(mut app: BtApp, win_id: u64) needs { std.sys.Process } {
+    if bt_find_win_idx(app.wins.view_of(), win_id) is .Some(wi) {
+        if app.wins[wi].model.gh_open {
+            app.wins[wi].model.gh_open = false
+        } else {
+            let cwd: str = bt_focused_cwd(app, win_id)
+            app.wins[wi].model.gh_lines = bt_gh_panel_lines(cwd)
+            app.wins[wi].model.gh_open = true
+        }
+        app.wins[wi].model.dirty = true
+    }
+}
+
+
+priv fn bt_toggle_git_panel_refresh(mut app: BtApp, win_id: u64) needs { std.sys.Process } {
+    if bt_find_win_idx(app.wins.view_of(), win_id) is .Some(wi) {
+        let cwd: str = bt_focused_cwd(app, win_id)
+        app.wins[wi].model.git_lines = bt_git_panel_lines(cwd)
+        app.wins[wi].model.git_open = true
+        app.wins[wi].model.dirty = true
+    }
+}
+
+priv fn bt_toggle_github_panel_refresh(mut app: BtApp, win_id: u64) needs { std.sys.Process } {
+    if bt_find_win_idx(app.wins.view_of(), win_id) is .Some(wi) {
+        let cwd: str = bt_focused_cwd(app, win_id)
+        app.wins[wi].model.gh_lines = bt_gh_panel_lines(cwd)
+        app.wins[wi].model.gh_open = true
+        app.wins[wi].model.dirty = true
+    }
+}
+
+priv fn bt_git_stage_all(mut app: BtApp, win_id: u64) needs { std.sys.Process } {
+    if bt_find_win_idx(app.wins.view_of(), win_id) is .Some(wi) {
+        let cwd: str = bt_focused_cwd(app, win_id)
+        try {
+            let _ignored: std.sys.Output = orbitcore.run_git_timeout(orbitcore.add_all_args(), cwd.clone(), 10_000_000_000u64)?
+        } catch {
+            std.sys.IoError { .. } => {}
+        }
+        app.wins[wi].model.git_lines = bt_git_panel_lines(cwd)
+        app.wins[wi].model.dirty = true
+    }
+}
+
 priv fn bt_open_settings(mut win: BtWin) needs { ui.WindowHost } {
     if win.model.overlay is BtOverlay.Settings { .. } {
         win.model.overlay = BtOverlay.None
@@ -4463,6 +4595,8 @@ priv fn bt_exec_action(
                 bt_open_palette(mut app.wins[wi], app.keymap)
             }
         }
+        .ToggleGitPanel => bt_toggle_git_panel(mut app, win_id),
+        .ToggleGitHubPanel => bt_toggle_github_panel(mut app, win_id),
         .OpenFind => {
             if bt_find_win_idx(app.wins.view_of(), win_id) is .Some(wi) {
                 bt_clear_pending_clipboard_if_overlay(mut app, wi)
@@ -4530,6 +4664,9 @@ priv fn bt_handle_msg(
         .NewTab => bt_exec_action(mut app, win_id, BtAction.NewTab, mux, now_ns),
         .OpenSettings => bt_exec_action(mut app, win_id, BtAction.OpenSettings, mux, now_ns),
         .OpenPalette => bt_exec_action(mut app, win_id, BtAction.OpenPalette, mux, now_ns),
+        .GitRefresh => bt_toggle_git_panel_refresh(mut app, win_id),
+        .GhRefresh => bt_toggle_github_panel_refresh(mut app, win_id),
+        .GitStageAll => bt_git_stage_all(mut app, win_id),
         .CloseOverlay => {
             if bt_find_win_idx(app.wins.view_of(), win_id) is .Some(wi) {
                 bt_clear_pending_clipboard_if_overlay(mut app, wi)
