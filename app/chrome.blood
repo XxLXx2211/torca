@@ -175,6 +175,8 @@ priv enum BtMsg {
     ExplorerDeleteCancel,
     ExplorerEditCommit,
     ExplorerEditCancel,
+    SidebarTab(u64),
+    SidebarClose,
 }
 
 /// One cached explorer row under `explorer_root`; draw never touches the filesystem.
@@ -904,6 +906,7 @@ priv fn ch_symbol(
             "square.split.2x1" | "rectangle.split.2x1" => "▶",
             "square.split.1x2" => "▼",
             "doc.on.doc" | "rectangle.stack" => "□",
+            "arrow.branch" => "◆",
             "arrow.up.left.and.arrow.down.right" => "⊕",
             "macwindow.badge.plus" => "⊕",
             "trash" => "⌫",
@@ -2953,19 +2956,11 @@ priv fn bt_draw_tab_rail(m: BtWinModel, pal: ChPalette, mut v: ui.View<BtMsg>) {
 /// the filesystem is touched exclusively by the host refresh/ops in `main.blood`). Dirs use
 /// the U+25B6 triangle verified present in Inter (U+25B8/U+25BE and U+270E pencil are absent,
 /// so rename/delete fall back to the letters `R`/`X`).
-priv fn bt_draw_explorer(m: BtWinModel, pal: ChPalette, mut v: ui.View<BtMsg>) {
+priv fn bt_draw_explorer_content(m: BtWinModel, pal: ChPalette, mut v: ui.View<BtMsg>) {
     if !m.explorer_open { return }
     let btn_style = v.style(ui.Style { bg: .Some(ch_panel(pal)) })
-    v.col("bt_explorer", ui.Box {
-        w: .Fixed { pt: BT_SIDEBAR_W_PT }, h: .Fill, gap: 6.0,
-        pad: ui.Insets.all(8.0),
-        style: v.style(ui.Style { bg: .Some(ground_fill(m, pal)), clip_children: true }),
-    }) { mut v =>
-        v.row("explorer_header", ui.Box { w: .Fill, align: .Center }) { mut v =>
-            v.text_box("explorer_title", explorer_basename(m.explorer_root), .Fill, .Hug, v.style(ui.Style {
-                color: .Some(ch_ink(pal)), font: ui.Font.sized(13.0, ui.FACE_BOLD), text_trim: .Cap,
-            }))
-        }
+    {
+        ch_section_label(mut v, pal, explorer_basename(m.explorer_root))
         v.row("explorer_btns", ui.Box { w: .Fill, gap: 6.0 }) { mut v =>
             v.button_box("explorer_refresh", "Refresh", .Hug, .Hug, btn_style, .ExplorerRefresh)
             v.button_box("explorer_up", "Up", .Hug, .Hug, btn_style, .ExplorerUp)
@@ -3001,7 +2996,7 @@ priv fn bt_draw_explorer(m: BtWinModel, pal: ChPalette, mut v: ui.View<BtMsg>) {
                 }
             }
         }
-        v.scroll("explorer_list", ui.Box { w: .Fill, h: .Fill, gap: 2.0 }) { mut v =>
+        v.col("explorer_list", ui.Box { w: .Fill, gap: 2.0 }) { mut v =>
             for i in 0..m.explorer_entries.len() {
                 let entry = m.explorer_entries[i]
                 v.row_ix(i, ui.Box {
@@ -3045,34 +3040,38 @@ priv fn bt_git_current_branch(m: BtWinModel) -> str {
 /// Shared structured-sections list for the Git/GitHub sidebar views: quiet bold
 /// section headers over one truncated mono row per cached line. Line-less
 /// sections (clean tree, not-a-repo/auth messages) render as a single muted line.
-priv fn bt_draw_panel_sections(mut v: ui.View<BtMsg>, pal: ChPalette, sections: Vec<orbitcore.PanelSection>, list_key: str) {
-    v.scroll(list_key, ui.Box { w: .Fill, h: .Fill, gap: 10.0 }) { mut v =>
-        if sections.len() == 0u64 {
-            v.text("panel_empty", "Nothing to show", v.style(ui.Style {
-                color: .Some(ch_muted(pal)), font: ui.Font.sized(12.0, ui.FACE_REGULAR),
+priv fn bt_draw_panel_sections(mut v: ui.View<BtMsg>, pal: ChPalette, sections: Vec<orbitcore.PanelSection>) {
+    if sections.len() == 0u64 {
+        v.col("panel_empty", ui.Box {
+            pad: ui.Insets.xy(SETTINGS_ROW_PADDING_PT, 10.0), ..ch_group_box(mut v, pal)
+        }) { mut v =>
+            v.text_box("panel_empty_text", "Nothing to show", .Fill, .Hug, v.style(ui.Style {
+                color: .Some(ch_muted(pal)), font: ui.Font.sized(12.0, ui.FACE_REGULAR), text_trim: .Cap,
             }))
         }
-        for si in 0..sections.len() {
-            let sec = sections[si]
-            let title: str = orbitcore.panel_section_title(sec.clone())
-            let lines: Vec<str> = orbitcore.panel_section_lines(sec.clone())
-            v.col_ix(si, ui.Box { w: .Fill, gap: 3.0 }) { mut v =>
-                if lines.len() == 0u64 {
+        return
+    }
+    for si in 0..sections.len() {
+        let sec = sections[si]
+        let title: str = orbitcore.panel_section_title(sec.clone())
+        let lines: Vec<str> = orbitcore.panel_section_lines(sec.clone())
+        v.col_ix(si, ui.Box { w: .Fill, gap: 6.0 }) { mut v =>
+            if lines.len() == 0u64 {
+                v.col("rows", ui.Box {
+                    pad: ui.Insets.xy(SETTINGS_ROW_PADDING_PT, 10.0), ..ch_group_box(mut v, pal)
+                }) { mut v =>
                     v.text_box("section_message", ch_truncate_utf8(title, 36u64), .Fill, .Hug, v.style(ui.Style {
                         color: .Some(ch_muted(pal)), font: ui.Font.sized(12.0, ui.FACE_REGULAR), text_trim: .Cap,
                     }))
-                } else {
-                    v.text_box("section_title", title, .Fill, .Hug, v.style(ui.Style {
-                        color: .Some(ch_quiet(pal)), font: ui.Font.sized(11.0, ui.FACE_BOLD), text_trim: .Cap,
-                    }))
+                }
+            } else {
+                ch_section_label(mut v, pal, title)
+                v.col("rows", ui.Box {
+                    pad: ui.Insets.xy(SETTINGS_ROW_PADDING_PT, 6.0), ..ch_group_box(mut v, pal)
+                }) { mut v =>
                     for li in 0..lines.len() {
                         v.row_ix(li, ui.Box {
                             w: .Fill, h: .Fixed { pt: 20.0 }, align: .Center,
-                            pad: ui.Insets.xy(6.0, 0.0),
-                            style: v.style(ui.Style {
-                                corners: .Capsule, clip_children: true,
-                                ..press_fills(pal, ch_panel(pal), .Idle)
-                            }),
                         }) { mut v =>
                             v.text_box("section_line", ch_truncate_utf8(lines[li].clone(), 36u64), .Fill, .Hug, v.style(ui.Style {
                                 color: .Some(ch_ink(pal)), font: ui.Font.sized(12.0, ui.FACE_MONO), text_trim: .Cap,
@@ -3085,72 +3084,97 @@ priv fn bt_draw_panel_sections(mut v: ui.View<BtMsg>, pal: ChPalette, sections: 
     }
 }
 
-/// Git sidebar view over the cached `git_sections` (drawn rows only; the host in
-/// `main.blood` runs git and fills the cache).
-priv fn bt_draw_git_view(m: BtWinModel, pal: ChPalette, mut v: ui.View<BtMsg>) {
+/// Git sidebar content over the cached `git_sections` (drawn rows only; the host in
+/// `main.blood` runs git and fills the cache). The sidebar shell owns the frame.
+priv fn bt_draw_git_content(m: BtWinModel, pal: ChPalette, mut v: ui.View<BtMsg>) {
     if !m.git_open { return }
     let btn_style = v.style(ui.Style { bg: .Some(ch_panel(pal)) })
-    v.col("bt_git_view", ui.Box {
-        w: .Fixed { pt: BT_SIDEBAR_W_PT }, h: .Fill, gap: 6.0,
-        pad: ui.Insets.all(8.0),
-        style: v.style(ui.Style { bg: .Some(ground_fill(m, pal)), clip_children: true }),
-    }) { mut v =>
-        v.row("git_view_header", ui.Box { w: .Fill, align: .Center }) { mut v =>
-            v.text_box("git_view_title", "Source Control", .Fill, .Hug, v.style(ui.Style {
-                color: .Some(ch_ink(pal)), font: ui.Font.sized(13.0, ui.FACE_BOLD), text_trim: .Cap,
-            }))
-            let branch: str = bt_git_current_branch(m)
-            if branch.len() > 0u64 {
-                v.text("git_view_branch", branch, v.style(ui.Style {
-                    color: .Some(ch_quiet(pal)), font: ui.Font.sized(12.0, ui.FACE_MEDIUM),
-                }))
-            }
-        }
-        v.row("git_view_btns_top", ui.Box { w: .Fill, gap: 6.0 }) { mut v =>
-            v.button_box("git_refresh", "Refresh", .Hug, .Hug, btn_style, .GitRefresh)
-            v.button_box("git_stage_all", "Stage all", .Hug, .Hug, btn_style, .GitStageAll)
-        }
-        v.row("git_view_btns_bottom", ui.Box { w: .Fill, gap: 6.0 }) { mut v =>
-            v.button_box("git_pull", "Pull", .Hug, .Hug, btn_style, .GitPull)
-            v.button_box("git_push", "Push", .Hug, .Hug, btn_style, .GitPush)
-            v.button_box("git_fetch", "Fetch", .Hug, .Hug, btn_style, .GitFetch)
-        }
-        bt_draw_panel_sections(mut v, pal, m.git_sections.clone(), "git_sections")
+    let branch: str = bt_git_current_branch(m)
+    if branch.len() > 0u64 {
+        v.text_box("git_view_branch", branch, .Fill, .Hug, v.style(ui.Style {
+            color: .Some(ch_quiet(pal)), font: ui.Font.sized(12.0, ui.FACE_MEDIUM), text_trim: .Cap,
+        }))
     }
+    v.row("git_view_btns_top", ui.Box { w: .Fill, gap: 6.0 }) { mut v =>
+        v.button_box("git_refresh", "Refresh", .Hug, .Hug, btn_style, .GitRefresh)
+        v.button_box("git_stage_all", "Stage all", .Hug, .Hug, btn_style, .GitStageAll)
+    }
+    v.row("git_view_btns_bottom", ui.Box { w: .Fill, gap: 6.0 }) { mut v =>
+        v.button_box("git_pull", "Pull", .Hug, .Hug, btn_style, .GitPull)
+        v.button_box("git_push", "Push", .Hug, .Hug, btn_style, .GitPush)
+        v.button_box("git_fetch", "Fetch", .Hug, .Hug, btn_style, .GitFetch)
+    }
+    bt_draw_panel_sections(mut v, pal, m.git_sections.clone())
 }
 
-/// GitHub sidebar view over the cached `gh_sections` (drawn rows only; the host in
-/// `main.blood` runs `gh` and fills the cache).
-priv fn bt_draw_github_view(m: BtWinModel, pal: ChPalette, mut v: ui.View<BtMsg>) {
+/// GitHub sidebar content over the cached `gh_sections` (drawn rows only; the host in
+/// `main.blood` runs `gh` and fills the cache). The sidebar shell owns the frame.
+priv fn bt_draw_github_content(m: BtWinModel, pal: ChPalette, mut v: ui.View<BtMsg>) {
     if !m.gh_open { return }
     let btn_style = v.style(ui.Style { bg: .Some(ch_panel(pal)) })
-    v.col("bt_github_view", ui.Box {
-        w: .Fixed { pt: BT_SIDEBAR_W_PT }, h: .Fill, gap: 6.0,
-        pad: ui.Insets.all(8.0),
-        style: v.style(ui.Style { bg: .Some(ground_fill(m, pal)), clip_children: true }),
+    v.row("github_view_btns", ui.Box { w: .Fill, gap: 6.0 }) { mut v =>
+        v.button_box("gh_refresh", "Refresh", .Hug, .Hug, btn_style, .GhRefresh)
+    }
+    bt_draw_panel_sections(mut v, pal, m.gh_sections.clone())
+}
+
+/// One settings-style sidebar tab: symbol over label, filled card pill when selected.
+priv fn bt_draw_sidebar_tab(mut v: ui.View<BtMsg>, pal: ChPalette, idx: u64, title: str, symbol: str, selected: bool) {
+    let ink = if selected { ch_ink(pal) } else { ch_quiet(pal) }
+    let selection: RowSelection = if selected { .Selected } else { .Idle }
+    v.col(title, ui.Box {
+        w: .Fill, h: .Fixed { pt: 44.0 }, gap: 4.0, align: .Center, justify: .Center,
+        style: v.style(ui.Style { corners: .Squircle, radius: 12.0, ..press_fills(pal, card_fill(pal), selection) }),
     }) { mut v =>
-        v.row("github_view_header", ui.Box { w: .Fill, align: .Center }) { mut v =>
-            v.text_box("github_view_title", "GitHub", .Fill, .Hug, v.style(ui.Style {
-                color: .Some(ch_ink(pal)), font: ui.Font.sized(13.0, ui.FACE_BOLD), text_trim: .Cap,
-            }))
+        v.on_click(BtMsg.SidebarTab(idx))
+        v.describe(ch_selection(selected), title)
+        if !symbol.is_empty() {
+            ch_symbol(mut v, symbol, 20.0, 15.0, ink, true, .Some(ch_ink(pal)))
         }
-        v.row("github_view_btns", ui.Box { w: .Fill, gap: 6.0 }) { mut v =>
-            v.button_box("gh_refresh", "Refresh", .Hug, .Hug, btn_style, .GhRefresh)
-        }
-        bt_draw_panel_sections(mut v, pal, m.gh_sections.clone(), "gh_sections")
+        v.text("label", title, v.style(ui.Style {
+            color: .Some(ink), hover_color: .Some(ch_ink(pal)), inherit_hover: true,
+            font: ui.Font.sized(11.0, ui.FACE_MEDIUM), text_trim: .Cap,
+        }))
     }
 }
 
-/// The one left sidebar slot after the tab rail: exactly one view (Explorer, Git or
-/// GitHub) is shown; the toggle handlers in `main.blood` keep the open flags mutually
-/// exclusive, and this dispatch order only matters for hand-built models.
+/// The one left sidebar slot after the tab rail, drawn as a single Settings-style panel
+/// shell: Explorer/Git/GitHub tabs and a close button over a hairline, with the active
+/// view's content in a scroll body. Exactly one view is shown; the handlers in
+/// `main.blood` keep the open flags mutually exclusive, and this dispatch order only
+/// matters for hand-built models.
 priv fn bt_draw_sidebar(m: BtWinModel, pal: ChPalette, mut v: ui.View<BtMsg>) {
-    if m.explorer_open {
-        bt_draw_explorer(m, pal, mut v)
-    } else if m.git_open {
-        bt_draw_git_view(m, pal, mut v)
-    } else if m.gh_open {
-        bt_draw_github_view(m, pal, mut v)
+    if !m.explorer_open && !m.git_open && !m.gh_open { return }
+    v.col("bt_sidebar", ui.Box {
+        w: .Fixed { pt: BT_SIDEBAR_W_PT }, h: .Fill, gap: 10.0,
+        pad: ui.Insets.all(12.0),
+        style: v.style(ui.Style { bg: .Some(ground_fill(m, pal)), clip_children: true }),
+    }) { mut v =>
+        v.row("sidebar_header", ui.Box { w: .Fill, align: .Center, gap: 6.0 }) { mut v =>
+            v.row("sidebar_tabs", ui.Box { w: .Fill, gap: 6.0 }) { mut v =>
+                bt_draw_sidebar_tab(mut v, pal, 0u64, "Explorer", "square.split.2x1", m.explorer_open)
+                bt_draw_sidebar_tab(mut v, pal, 1u64, "Git", "arrow.branch", m.git_open)
+                bt_draw_sidebar_tab(mut v, pal, 2u64, "GitHub", "", m.gh_open)
+            }
+            v.col("sidebar_close", ui.Box {
+                w: .Fixed { pt: 28.0 }, h: .Fixed { pt: 28.0 }, align: .Center, justify: .Center,
+                style: v.style(ui.Style { corners: .Circle, ..press_fills(pal, ch_panel(pal), .Selected) }),
+            }) { mut v =>
+                v.on_click(.SidebarClose)
+                v.describe(0u8, "Close Sidebar")
+                ch_symbol(mut v, "xmark", 16.0, 10.0, ch_quiet(pal), true, .Some(ch_ink(pal)))
+            }
+        }
+        ch_hairline_h(mut v, "sidebar_header_line", pal, 0.13)
+        v.scroll("sidebar_body", ui.Box { w: .Fill, h: .Fill, gap: 10.0 }) { mut v =>
+            if m.explorer_open {
+                bt_draw_explorer_content(m, pal, mut v)
+            } else if m.git_open {
+                bt_draw_git_content(m, pal, mut v)
+            } else if m.gh_open {
+                bt_draw_github_content(m, pal, mut v)
+            }
+        }
     }
 }
 

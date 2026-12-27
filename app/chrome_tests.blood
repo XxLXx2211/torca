@@ -1305,11 +1305,15 @@ test "torca git sidebar view renders cached sections" {
     let m: BtWinModel = cht_model()
     assert !m.git_open && !m.gh_open && !m.explorer_open
     let (_, closed) = cht_render_a11y(m)
-    assert !closed.contains("Source Control")
+    assert !closed.contains("Explorer")
+    assert !closed.contains("Stage all")
     m.git_open = true
     m.git_sections = orbitcore.git_sections("M  torca.txt\n", "* main\n", "", "")
     let (_, shown) = cht_render_a11y(m)
-    assert shown.contains("Source Control")
+    assert shown.contains("Explorer")
+    assert shown.contains("GitHub")
+    assert shown.contains("Close Sidebar")
+    assert !shown.contains("Source Control")
     assert shown.contains("Changes")
     assert shown.contains("M  torca.txt")
     assert shown.contains("main")
@@ -1323,6 +1327,8 @@ test "torca github sidebar view renders cached sections independently of git pan
     m.gh_sections = orbitcore.github_sections("[{\"number\":7,\"title\":\"Bug\",\"state\":\"OPEN\",\"labels\":[],\"author\":{\"login\":\"ada\"}}]", "[]")
     let (_, shown) = cht_render_a11y(m)
     assert shown.contains("GitHub")
+    assert shown.contains("Explorer")
+    assert shown.contains("Close Sidebar")
     assert shown.contains("Issues")
     assert shown.contains("#7 Bug [OPEN]")
     assert !m.git_open
@@ -1335,6 +1341,8 @@ test "sidebar shows no view and consumes only the rail when every view is closed
     let (_, shown) = cht_render_a11y(m)
     assert !shown.contains("Source Control")
     assert !shown.contains("GitHub")
+    assert !shown.contains("Explorer")
+    assert !shown.contains("Close Sidebar")
 }
 
 test "explorer_join rejects escaping names and explorer_parent and basename walk the root" {
@@ -1379,7 +1387,7 @@ test "explorer sidebar hides when closed and renders cached entries plus the edi
     m.explorer_entries.push(ExplorerEntry { name: "src", path: "/work/proj/src", is_dir: true })
     m.explorer_entries.push(ExplorerEntry { name: "main.blood", path: "/work/proj/main.blood", is_dir: false })
     let body_id = ui.key("bt_root").child("bt_main").child("bt_body")
-    let explorer_id = body_id.child("bt_explorer")
+    let explorer_id = body_id.child("bt_sidebar")
     let scene = ui.Scene.open<BtMsg>(256, m.win_w, m.win_h)
     defer scene.close()
     scene.prefer(.Instant)
@@ -1394,13 +1402,13 @@ test "explorer sidebar hides when closed and renders cached entries plus the edi
     let .Some(panel) = scene.rect_of(explorer_id) else { assert false; return }
     assert panel.w == BT_SIDEBAR_W_PT
     assert panel.x == BT_TAB_RAIL_W_PT
-    assert node_text_equals(scene, explorer_id.child("explorer_header").child("explorer_title"), "proj")
-    let list_id = explorer_id.child("explorer_list")
+    assert node_text_equals(scene, explorer_id.child("sidebar_body").child("section"), "proj")
+    let list_id = explorer_id.child("sidebar_body").child("explorer_list")
     assert node_text_equals(scene, list_id.index(0).child("explorer_name"), "src")
     assert node_text_equals(scene, list_id.index(0).child("explorer_glyph"), "\u{25B6}")
     assert node_text_equals(scene, list_id.index(1).child("explorer_name"), "main.blood")
     assert node_text_equals(scene, list_id.index(1).child("explorer_glyph"), "-")
-    assert scene.rect_of(explorer_id.child("explorer_edit_row")) is .None
+    assert scene.rect_of(explorer_id.child("sidebar_body").child("explorer_edit_row")) is .None
 
     let .Some(row0) = scene.rect_of(list_id.index(0)) else { assert false; return }
     scene.input_with(mut m, .Down { x: row0.x + row0.w * 0.4, y: row0.y + row0.h * 0.5 }, bt_draw_window, bt_on_msg)
@@ -1411,9 +1419,9 @@ test "explorer sidebar hides when closed and renders cached entries plus the edi
     m.explorer_edit = .Some(ExplorerEdit { target: "/work/proj/main.blood", text: "renamed.blood", create_dir: false, is_new: false })
     scene.invalidate()
     let _ = scene.step_with(m, mut shell, text, bt_draw_window)
-    let .Some(edit_row) = scene.rect_of(explorer_id.child("explorer_edit_row")) else { assert false; return }
+    let .Some(edit_row) = scene.rect_of(explorer_id.child("sidebar_body").child("explorer_edit_row")) else { assert false; return }
     assert edit_row.w > 0.0
-    assert node_text_equals(scene, explorer_id.child("explorer_edit_row").child("explorer_edit_text"), "renamed.blood")
+    assert node_text_equals(scene, explorer_id.child("sidebar_body").child("explorer_edit_row").child("explorer_edit_text"), "renamed.blood")
     let .Some(rename_btn) = scene.rect_of(list_id.index(1).child("explorer_rename")) else { assert false; return }
     let rx = rename_btn.x + rename_btn.w * 0.5
     let ry = rename_btn.y + rename_btn.h * 0.5
@@ -1434,4 +1442,43 @@ test "explorer delete confirmation banner renders the pending name" {
     let (_, shown) = cht_render_a11y(m)
     assert shown.contains("Delete victim.txt?")
     assert shown.contains("Cancel")
+}
+
+test "sidebar shell renders all three tab labels and close for any open view and dispatches tab and close clicks" {
+    for view in 0u64..3u64 {
+        let m: BtWinModel = cht_model()
+        if view == 0u64 { m.explorer_open = true }
+        if view == 1u64 { m.git_open = true }
+        if view == 2u64 { m.gh_open = true }
+        let (_, shown) = cht_render_a11y(m)
+        assert shown.contains("Explorer")
+        assert shown.contains("Git")
+        assert shown.contains("GitHub")
+        assert shown.contains("Close Sidebar")
+    }
+    let m = cht_model()
+    m.explorer_open = true
+    m.explorer_root = "/work/proj"
+    let sidebar_id = ui.key("bt_root").child("bt_main").child("bt_body").child("bt_sidebar")
+    let scene = ui.Scene.open<BtMsg>(256, m.win_w, m.win_h)
+    defer scene.close()
+    scene.prefer(.Instant)
+    let shell = ui.Window.headless(.Dark)
+    let text = ui.OutlineText {}
+    let _ = scene.step_with(m, mut shell, text, bt_draw_window)
+    let tabs_id = sidebar_id.child("sidebar_header").child("sidebar_tabs")
+    let .Some(git_tab) = scene.rect_of(tabs_id.child("Git")) else { assert false; return }
+    let gx = git_tab.x + git_tab.w * 0.5
+    let gy = git_tab.y + git_tab.h * 0.5
+    scene.input_with(mut m, .Down { x: gx, y: gy }, bt_draw_window, bt_on_msg)
+    scene.input_with(mut m, .Up { x: gx, y: gy }, bt_draw_window, bt_on_msg)
+    assert m.pending_msgs.len() == 1
+    assert m.pending_msgs[0] == .SidebarTab(1)
+    let .Some(close_btn) = scene.rect_of(sidebar_id.child("sidebar_header").child("sidebar_close")) else { assert false; return }
+    let cx = close_btn.x + close_btn.w * 0.5
+    let cy = close_btn.y + close_btn.h * 0.5
+    scene.input_with(mut m, .Down { x: cx, y: cy }, bt_draw_window, bt_on_msg)
+    scene.input_with(mut m, .Up { x: cx, y: cy }, bt_draw_window, bt_on_msg)
+    assert m.pending_msgs.len() == 2
+    assert m.pending_msgs[1] == .SidebarClose
 }

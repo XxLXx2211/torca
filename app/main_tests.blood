@@ -2319,3 +2319,43 @@ test "bterm multi-pane SafePaste ignores fresh presses and palette clears strand
         assert !app.wins[0u64].dragging
     }
 }
+
+test "sidebar open helper switches views exclusively and close clears pending explorer state" {
+    provide {
+        ui.WindowHost,
+        pty.PtySys,
+        std.os.Libc,
+        std.sys.Env.Test,
+        std.sys.Fs.Empty,
+        std.sys.Process.Test,
+        std.sys.Net.Live,
+        std.sys.Poll.Test,
+        std.sys.Random.Fixed,
+        std.sys.TlsRoots.Empty,
+        http.LiteralLookup,
+        ui.desktop.Host.Memory,
+        std.Log.Null,
+        std.sys.Clock.Fixed,
+    } {
+        let .Some(app) = dmtm_bt_app() else { assert false; return }
+        defer bt_consume_app(move app)
+        app.wins[0u64].model.explorer_edit = .Some(ExplorerEdit { target: "/tmp/x", text: "y", create_dir: false, is_new: false })
+        app.wins[0u64].model.explorer_delete_pending = "/tmp/x"
+        bt_open_sidebar_view(mut app, 1u64, 2u64, 0u64)
+        assert app.wins[0u64].model.gh_open && !app.wins[0u64].model.git_open && !app.wins[0u64].model.explorer_open
+        assert app.wins[0u64].model.explorer_edit is .None
+        assert app.wins[0u64].model.explorer_delete_pending == ""
+        bt_open_sidebar_view(mut app, 1u64, 1u64, 0u64)
+        assert app.wins[0u64].model.git_open && !app.wins[0u64].model.gh_open && !app.wins[0u64].model.explorer_open
+        bt_open_sidebar_view(mut app, 1u64, 0u64, 0u64)
+        assert app.wins[0u64].model.explorer_open && !app.wins[0u64].model.git_open && !app.wins[0u64].model.gh_open
+        // The pre-existing toggles route through the same helper.
+        bt_toggle_git_panel(mut app, 1u64)
+        assert app.wins[0u64].model.git_open && !app.wins[0u64].model.explorer_open
+        bt_toggle_git_panel(mut app, 1u64)
+        assert !app.wins[0u64].model.git_open && !app.wins[0u64].model.gh_open && !app.wins[0u64].model.explorer_open
+        bt_open_sidebar_view(mut app, 1u64, 2u64, 0u64)
+        bt_close_sidebar_views(mut app, 0u64)
+        assert !app.wins[0u64].model.gh_open && !app.wins[0u64].model.git_open && !app.wins[0u64].model.explorer_open
+    }
+}

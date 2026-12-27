@@ -4213,53 +4213,58 @@ priv fn bt_close_sidebar_views(mut app: BtApp, wi: u64) {
     app.wins[wi].model.explorer_delete_pending = ""
 }
 
-priv fn bt_toggle_git_panel(mut app: BtApp, win_id: u64) needs { std.sys.Process } {
+/// Opens one sidebar view (0=Explorer, 1=Git, 2=GitHub) exactly like its toggle: closes
+/// the others, then builds the view's cache (explorer root + listing, git/gh sections).
+priv fn bt_open_sidebar_view(mut app: BtApp, win_id: u64, view: u64, now_ns: u64) needs { std.sys.Fs, std.sys.Process } {
+    let .Some(wi) = bt_find_win_idx(app.wins.view_of(), win_id) else { return }
+    bt_close_sidebar_views(mut app, wi)
+    if view == 0u64 {
+        app.wins[wi].model.explorer_open = true
+        if app.wins[wi].model.explorer_root.is_empty() {
+            app.wins[wi].model.explorer_root = bt_focused_cwd(app, win_id)
+        }
+        bt_explorer_refresh(mut app, win_id, now_ns)
+    } else if view == 1u64 {
+        let cwd: str = bt_focused_cwd(app, win_id)
+        app.wins[wi].model.git_sections = bt_git_panel_sections(cwd)
+        app.wins[wi].model.git_open = true
+    } else if view == 2u64 {
+        let cwd: str = bt_focused_cwd(app, win_id)
+        app.wins[wi].model.gh_sections = bt_gh_panel_sections(cwd)
+        app.wins[wi].model.gh_open = true
+    }
+    app.wins[wi].model.dirty = true
+}
+
+priv fn bt_toggle_git_panel(mut app: BtApp, win_id: u64) needs { std.sys.Fs, std.sys.Process } {
     if bt_find_win_idx(app.wins.view_of(), win_id) is .Some(wi) {
         if app.wins[wi].model.git_open {
             app.wins[wi].model.git_open = false
+            app.wins[wi].model.dirty = true
         } else {
-            let cwd: str = bt_focused_cwd(app, win_id)
-            bt_close_sidebar_views(mut app, wi)
-            app.wins[wi].model.git_sections = bt_git_panel_sections(cwd)
-            app.wins[wi].model.git_open = true
+            bt_open_sidebar_view(mut app, win_id, 1u64, 0u64)
         }
-        app.wins[wi].model.dirty = true
     }
 }
 
-priv fn bt_toggle_github_panel(mut app: BtApp, win_id: u64) needs { std.sys.Process } {
+priv fn bt_toggle_github_panel(mut app: BtApp, win_id: u64) needs { std.sys.Fs, std.sys.Process } {
     if bt_find_win_idx(app.wins.view_of(), win_id) is .Some(wi) {
         if app.wins[wi].model.gh_open {
             app.wins[wi].model.gh_open = false
+            app.wins[wi].model.dirty = true
         } else {
-            let cwd: str = bt_focused_cwd(app, win_id)
-            bt_close_sidebar_views(mut app, wi)
-            app.wins[wi].model.gh_sections = bt_gh_panel_sections(cwd)
-            app.wins[wi].model.gh_open = true
+            bt_open_sidebar_view(mut app, win_id, 2u64, 0u64)
         }
-        app.wins[wi].model.dirty = true
     }
 }
 
 
-priv fn bt_toggle_git_panel_refresh(mut app: BtApp, win_id: u64) needs { std.sys.Process } {
-    if bt_find_win_idx(app.wins.view_of(), win_id) is .Some(wi) {
-        let cwd: str = bt_focused_cwd(app, win_id)
-        bt_close_sidebar_views(mut app, wi)
-        app.wins[wi].model.git_sections = bt_git_panel_sections(cwd)
-        app.wins[wi].model.git_open = true
-        app.wins[wi].model.dirty = true
-    }
+priv fn bt_toggle_git_panel_refresh(mut app: BtApp, win_id: u64) needs { std.sys.Fs, std.sys.Process } {
+    bt_open_sidebar_view(mut app, win_id, 1u64, 0u64)
 }
 
-priv fn bt_toggle_github_panel_refresh(mut app: BtApp, win_id: u64) needs { std.sys.Process } {
-    if bt_find_win_idx(app.wins.view_of(), win_id) is .Some(wi) {
-        let cwd: str = bt_focused_cwd(app, win_id)
-        bt_close_sidebar_views(mut app, wi)
-        app.wins[wi].model.gh_sections = bt_gh_panel_sections(cwd)
-        app.wins[wi].model.gh_open = true
-        app.wins[wi].model.dirty = true
-    }
+priv fn bt_toggle_github_panel_refresh(mut app: BtApp, win_id: u64) needs { std.sys.Fs, std.sys.Process } {
+    bt_open_sidebar_view(mut app, win_id, 2u64, 0u64)
 }
 
 /// Lists `explorer_root` (falling back to the focused pane cwd) into the cached entries,
@@ -4292,7 +4297,7 @@ priv fn bt_explorer_refresh(mut app: BtApp, win_id: u64, now_ns: u64) needs { st
     }
 }
 
-priv fn bt_toggle_explorer(mut app: BtApp, win_id: u64, now_ns: u64) needs { std.sys.Fs } {
+priv fn bt_toggle_explorer(mut app: BtApp, win_id: u64, now_ns: u64) needs { std.sys.Fs, std.sys.Process } {
     let .Some(wi) = bt_find_win_idx(app.wins.view_of(), win_id) else { return }
     if app.wins[wi].model.explorer_open {
         app.wins[wi].model.explorer_open = false
@@ -4301,12 +4306,7 @@ priv fn bt_toggle_explorer(mut app: BtApp, win_id: u64, now_ns: u64) needs { std
         app.wins[wi].model.dirty = true
         return
     }
-    bt_close_sidebar_views(mut app, wi)
-    app.wins[wi].model.explorer_open = true
-    if app.wins[wi].model.explorer_root.is_empty() {
-        app.wins[wi].model.explorer_root = bt_focused_cwd(app, win_id)
-    }
-    bt_explorer_refresh(mut app, win_id, now_ns)
+    bt_open_sidebar_view(mut app, win_id, 0u64, now_ns)
 }
 
 priv fn bt_explorer_up(mut app: BtApp, win_id: u64, now_ns: u64) needs { std.sys.Fs } {
@@ -4903,6 +4903,13 @@ priv fn bt_handle_msg(
         .NewTab => bt_exec_action(mut app, win_id, BtAction.NewTab, mux, now_ns),
         .OpenSettings => bt_exec_action(mut app, win_id, BtAction.OpenSettings, mux, now_ns),
         .OpenPalette => bt_exec_action(mut app, win_id, BtAction.OpenPalette, mux, now_ns),
+        .SidebarTab(idx) => bt_open_sidebar_view(mut app, win_id, idx, now_ns),
+        .SidebarClose => {
+            if bt_find_win_idx(app.wins.view_of(), win_id) is .Some(wi) {
+                bt_close_sidebar_views(mut app, wi)
+                app.wins[wi].model.dirty = true
+            }
+        }
         .GitRefresh => bt_toggle_git_panel_refresh(mut app, win_id),
         .GitPush => bt_git_remote(mut app, win_id, orbitcore.push_args(), "Push", now_ns),
         .GitPull => bt_git_remote(mut app, win_id, orbitcore.pull_args(), "Pull", now_ns),
