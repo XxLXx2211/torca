@@ -232,10 +232,9 @@ priv fn bt_find_pane_idx(panes: [BtPaneEntry], id: PaneId) -> Option<u64> {
 priv fn bt_chrome_bar_height(m: BtWinModel) -> f32 {
     if m.is_quick {
         if m.ws.tabs.len() > 1u64 { CH_QUICK_TABBAR_H_PT } else { 0.0 }
-    } else if m.top_inset > 0.0 || m.ws.tabs.len() > 1u64 {
-        BT_TABBAR_H_PT
     } else {
-        0.0
+        // Torca: the tab bar is always visible, even with a single tab.
+        BT_TABBAR_H_PT
     }
 }
 

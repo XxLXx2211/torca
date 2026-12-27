@@ -154,7 +154,7 @@ test "chrome setting readouts round, clamp and group values" {
 
 test "chrome height respects the inset, tab count and quick terminal" {
     let m = cht_model()
-    assert bt_chrome_bar_height(m) == 0.0
+    assert bt_chrome_bar_height(m) == 52.0
     m.top_inset = 32.0
     assert bt_chrome_bar_height(m) == 52.0
     m.is_quick = true
@@ -584,9 +584,12 @@ test "OSC 9;4 progress and OSC 22 pointer shape helpers and tab progress renderi
         scene.prefer(.Instant)
         let shell = ui.Window.headless(.Dark)
         let _ = scene.step_with(m1, mut shell, text, bt_draw_window)
-        let top_prog_id = main_id.child("bt_ws_stack").child("bt_top_prog")
-        let .Some(top_prog) = scene.rect_of(top_prog_id) else { assert false; return }
-        let .Some(top_fill) = scene.rect_of(top_prog_id.child("fill")) else { assert false; return }
+        // Torca: the tab bar is always visible, so single-tab progress renders in the bar.
+        let .Some(bar_rect1) = scene.rect_of(bar_wrap_id) else { assert false; return }
+        let bar_prog1_id = bar_wrap_id.child("bt_bar_bottom").child("bt_bar_prog")
+        let .Some(top_prog) = scene.rect_of(bar_prog1_id) else { assert false; return }
+        let .Some(top_fill) = scene.rect_of(bar_prog1_id.child("fill")) else { assert false; return }
+        assert bar_rect1.h == BT_TABBAR_H_PT
         assert top_prog.h == PROGRESS_BAR_HEIGHT_PT
         assert top_fill.w == m1.win_w * 0.75
     }
@@ -995,8 +998,8 @@ test "a translucent split paints the ground on both sides when both of its nodes
     let _ = scene.step_with(m, mut shell, ui.OutlineText {}, bt_draw_window)
     let .Some(first) = scene.rect_of(split_id.child("missing_first")) else { assert false; return }
     let .Some(second) = scene.rect_of(split_id.child("missing_second")) else { assert false; return }
-    assert first == ui.Rect.new(0.0, 0.0, 400.0, m.win_h)
-    assert second == ui.Rect.new(401.0, 0.0, 400.0, m.win_h)
+    assert first == ui.Rect.new(0.0, BT_TABBAR_H_PT, 400.0, m.win_h - BT_TABBAR_H_PT)
+    assert second == ui.Rect.new(401.0, BT_TABBAR_H_PT, 400.0, m.win_h - BT_TABBAR_H_PT)
     assert fill_alpha_at(shell, first) == 0.5
     assert fill_alpha_at(shell, second) == 0.5
 }
