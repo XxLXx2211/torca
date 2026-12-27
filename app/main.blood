@@ -2258,6 +2258,12 @@ priv fn bt_bind_window_fonts(mut win: BtWin, cfg: BtConfig, now_ns: u64) -> bool
         win.bound_font_family = want.clone()
         if want.len() > 0u64 {
             let reg: u8 = if win.sh.font(bt_FACE_REG_CUSTOM, want, 0u8) { bt_FACE_REG_CUSTOM } else { ui.FACE_MONO }
+            if reg == ui.FACE_MONO {
+                // Silent fallback made font changes look broken: say so once per bind.
+                win.model.toast = "Font \u{2018}${want}\u{2019} not found \u{2014} using System Mono"
+                win.toast_until_ns = now_ns.saturating_add(bt_TOAST_NS)
+                win.model.dirty = true
+            }
             let bold: u8 = if win.sh.font(ui.FACE_USER, want, 3u8) { ui.FACE_USER } else { dm_try_bind_bold(mut win.sh) }
             let italic: u8 = if reg == ui.FACE_MONO {
                 let tried: u8 = bt_try_bind_family_style(mut win.sh, ui.FACE_USER + 1u8, want, "Italic", "Oblique", ui.FACE_MONO)

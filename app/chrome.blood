@@ -7,13 +7,17 @@ priv const BT_TABBAR_H_PT: f32 = 52.0
 priv const BT_DIVIDER_PT: f32 = 1.0
 priv const BT_DIVIDER_HIT_SLOP_PT: f32 = 3.0
 
-priv const BT_FONT_PRESETS: [str; 6] = [
+priv const BT_FONT_PRESETS: [str; 10] = [
     "",
     "SF Mono",
     "JetBrains Mono",
     "Berkeley Mono",
     "Fira Code",
     "Menlo",
+    "DejaVu Sans Mono",
+    "Liberation Mono",
+    "Noto Sans Mono",
+    "Cascadia Mono",
 ]
 
 priv const BT_HOTKEY_PRESETS: [str; 4] = [
