@@ -1409,3 +1409,16 @@ test "explorer sidebar hides when closed and renders cached entries plus the edi
     assert m.pending_msgs.len() == 2
     assert m.pending_msgs[1] == .ExplorerRename(1)
 }
+
+test "explorer delete confirmation banner renders the pending name" {
+    let m: BtWinModel = cht_model()
+    m.explorer_open = true
+    m.explorer_root = "/tmp"
+    m.explorer_entries.push(ExplorerEntry { name: "victim.txt", path: "/tmp/victim.txt", is_dir: false })
+    let (_, before) = cht_render_a11y(m)
+    assert !before.contains("Delete victim.txt?")
+    m.explorer_delete_pending = "/tmp/victim.txt"
+    let (_, shown) = cht_render_a11y(m)
+    assert shown.contains("Delete victim.txt?")
+    assert shown.contains("Cancel")
+}

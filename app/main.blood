@@ -4273,6 +4273,7 @@ priv fn bt_explorer_refresh(mut app: BtApp, win_id: u64, now_ns: u64) needs { st
     } catch {
         std.sys.IoError { .. } => { failed = true }
     }
+    app.wins[wi].model.explorer_delete_pending = ""
     app.wins[wi].model.explorer_entries = explorer_sort(entries)
     app.wins[wi].model.dirty = true
     if failed {
@@ -4285,6 +4286,7 @@ priv fn bt_toggle_explorer(mut app: BtApp, win_id: u64, now_ns: u64) needs { std
     if app.wins[wi].model.explorer_open {
         app.wins[wi].model.explorer_open = false
         app.wins[wi].model.explorer_edit = .None
+        app.wins[wi].model.explorer_delete_pending = ""
         app.wins[wi].model.dirty = true
         return
     }
@@ -4356,6 +4358,17 @@ priv fn bt_explorer_delete(mut app: BtApp, win_id: u64, idx: u64, now_ns: u64) n
             return
         }
     }
+    // Two-step delete: the first click only arms the confirmation banner.
+    app.wins[wi].model.explorer_delete_pending = path
+    app.wins[wi].model.dirty = true
+    return
+}
+
+priv fn bt_explorer_delete_confirm(mut app: BtApp, win_id: u64, now_ns: u64) needs { std.sys.Fs } {
+    let .Some(wi) = bt_find_win_idx(app.wins.view_of(), win_id) else { return }
+    let path: str = app.wins[wi].model.explorer_delete_pending.clone()
+    if path.is_empty() { return }
+    app.wins[wi].model.explorer_delete_pending = ""
     let ok: bool = false
     try {
         std.sys.Fs.remove(path.clone())?
@@ -4865,6 +4878,13 @@ priv fn bt_handle_msg(
         .ExplorerNewDir => bt_explorer_begin_new(mut app, win_id, true),
         .ExplorerRename(idx) => bt_explorer_begin_rename(mut app, win_id, idx),
         .ExplorerDelete(idx) => bt_explorer_delete(mut app, win_id, idx, now_ns),
+        .ExplorerDeleteConfirm => bt_explorer_delete_confirm(mut app, win_id, now_ns),
+        .ExplorerDeleteCancel => {
+            if bt_find_win_idx(app.wins.view_of(), win_id) is .Some(wi) {
+                app.wins[wi].model.explorer_delete_pending = ""
+                app.wins[wi].model.dirty = true
+            }
+        }
         .ExplorerEditCommit => bt_explorer_edit_commit(mut app, win_id, now_ns),
         .ExplorerEditCancel => {
             if bt_find_win_idx(app.wins.view_of(), win_id) is .Some(wi) {

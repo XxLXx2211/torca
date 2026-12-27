@@ -168,6 +168,8 @@ priv enum BtMsg {
     ExplorerNewDir,
     ExplorerRename(u64),
     ExplorerDelete(u64),
+    ExplorerDeleteConfirm,
+    ExplorerDeleteCancel,
     ExplorerEditCommit,
     ExplorerEditCancel,
 }
@@ -245,6 +247,7 @@ priv struct BtWinModel {
     explorer_root: str = "",
     explorer_entries: Vec<ExplorerEntry> = Vec.new(),
     explorer_edit: Option<ExplorerEdit> = .None,
+    explorer_delete_pending: str = "",
 }
 
 /// Compact theme snapshot carried across chrome draw helpers.
@@ -2980,6 +2983,17 @@ priv fn bt_draw_explorer(m: BtWinModel, pal: ChPalette, mut v: ui.View<BtMsg>) {
                 v.row("explorer_edit_btns", ui.Box { gap: 6.0 }) { mut v =>
                     v.button_box("explorer_edit_commit", "Commit", .Hug, .Hug, btn_style, .ExplorerEditCommit)
                     v.button_box("explorer_edit_cancel", "Cancel", .Hug, .Hug, btn_style, .ExplorerEditCancel)
+                }
+            }
+        }
+        if m.explorer_delete_pending.len() > 0u64 {
+            v.col("explorer_delete_confirm", ui.Box { gap: 6.0, pad: ui.Insets.xy(6.0, 4.0) }) { mut v =>
+                v.text("explorer_delete_text", "Delete ${explorer_basename(m.explorer_delete_pending)}?", v.style(ui.Style {
+                    color: .Some(ch_ink(pal)), font: ui.Font.sized(12.0, ui.FACE_MEDIUM), text_trim: .Cap,
+                }))
+                v.row("explorer_delete_btns", ui.Box { gap: 6.0 }) { mut v =>
+                    v.button_box("explorer_delete_yes", "Delete", .Hug, .Hug, btn_style, .ExplorerDeleteConfirm)
+                    v.button_box("explorer_delete_no", "Cancel", .Hug, .Hug, btn_style, .ExplorerDeleteCancel)
                 }
             }
         }
