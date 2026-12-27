@@ -29,7 +29,7 @@ if [ ! -f "$HOME/.local/wgpu-native/lib/libwgpu_native.so" ]; then
   curl -fsSL -o wgpu.zip https://github.com/gfx-rs/wgpu-native/releases/download/v29.0.1.1/wgpu-linux-x86_64-release.zip
   unzip -q -o wgpu.zip -d "$HOME/.local/wgpu-native"
 fi
-printf '#!/bin/sh\nprefix="$HOME/.local/wgpu-native"\nexec clang -DUI_LINUX_HAS_WGPU=1 -I"$prefix/include" -L"$prefix/lib" -Wl,-rpath,"$prefix/lib" "$@"\n' > wgpu-cc
+printf '#!/bin/sh\nprefix="$HOME/.local/wgpu-native"\nexec clang -DUI_LINUX_HAS_WGPU=1 -I"$prefix/include" -I/usr/include/harfbuzz -I/usr/include/freetype2 -L"$prefix/lib" -Wl,-rpath,"$prefix/lib" "$@"\n' > wgpu-cc
 chmod +x wgpu-cc
 cd "$MONO"
 BLOOD_CC="$OLDPWD/wgpu-cc" blood build --dev torca.main -o torca-bin

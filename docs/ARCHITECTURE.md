@@ -50,17 +50,17 @@ rebranding is a tracked later task) and adds value where upstream stops:
   "inline assembly keyword `__asm__` is not allowed on MSVC x86 targets".
   `blood check` and core tests pass on Windows; the app binary build is
   non-blocking in CI until upstream fixes the MSVC target.
-- **Interactive window / screenshot: renderer cannot initialize on this dev
-  host (upstream-confirmed):** the desktop binary builds with a real window
-  host without installing anything (dev headers extracted from `.deb`s into
-  `/tmp/devroot`, monorepo build with `BLOOD_CC` wgpu wrapper) and launches
-  against the live X11 server (`DISPLAY=:1`), but wgpu reports
-  `could not build the renderer` for Torca, for upstream `bterm --demo`, and
-  for the official `ui.smoke --headless-render` alike — Vulkan devices
-  (Intel Iris Xe + llvmpipe) enumerate fine, so this is a wgpu/host surface
-  issue in this environment, not Torca code. Upstream CI also never runs the
-  screenshot headless. Visual verification remains for a working GPU stack
-  (e.g. describing the failure to upstream with the smoke repro).
+- **Renderer root cause (found & fixed locally):** `pkg/ui` selects its real
+  FreeType/HarfBuzz text implementation only when `__has_include(<hb.h>)`
+  succeeds (`UI_LINUX_HAS_TEXT`); otherwise it compiles a stub
+  `ui_text_create()` that returns NULL and every renderer build fails with
+  `could not build the renderer`. The include path needs
+  `-I/usr/include/harfbuzz` (and `-I/usr/include/freetype2` for ft2build.h).
+  With headers extracted from `.deb`s into `/tmp/devroot` (no installs) plus
+  those `-I` flags, both upstream `ui.smoke --headless-render` and Torca
+  `--demo --screenshot` render correctly on the live X11 desktop
+  (`docs/demo.png`). The CI screenshot job carries the same fix and remains
+  best-effort under xvfb/weston (no GPU surface there).
 - Git/GitHub operations are library-complete and parser-tested; the in-app
   panels (Phase 3/4) are not yet wired into `app/chrome.blood`.
 - Upstream `apps/bterm` internal namespace/product name is still `bterm`;

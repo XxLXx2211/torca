@@ -24,6 +24,8 @@ and GitHub via the `gh` CLI. Windows + Linux.
 - **GitHub via `gh` (in progress, `core/github.blood`):** auth detection, issues/PRs
   as JSON, checkout. No `gh` → features disable cleanly.
 
+![Torca demo](docs/demo.png)
+
 ## Shortcuts
 
 | Shortcut | Action |
