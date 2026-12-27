@@ -45,9 +45,11 @@ rebranding is a tracked later task) and adds value where upstream stops:
 
 ## Known gaps (honest list)
 
-- **Windows build unproven on this host:** `blood build --target windows-x64`
-  reaches native link and fails only on missing Windows SDK libs
-  (`kernel32.lib`, …). Needs a Windows SDK host or CI (MSVC/MinGW) to finish.
+- **Windows build blocked upstream (CI, 2026-12-27):** on `windows-latest`,
+  Blood's MSVC link path refuses `ui.desktop`'s `win/desktop_win.c`:
+  "inline assembly keyword `__asm__` is not allowed on MSVC x86 targets".
+  `blood check` and core tests pass on Windows; the app binary build is
+  non-blocking in CI until upstream fixes the MSVC target.
 - **Interactive window cannot open in this dev environment** (`ui linux: built
   without Wayland/XCB/xkbcommon headers; native window host unavailable`).
   `--version` works; `--screenshot` needs a display host. Full UI verification
