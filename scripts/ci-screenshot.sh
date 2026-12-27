@@ -34,4 +34,11 @@ chmod +x wgpu-cc
 cd "$MONO"
 BLOOD_CC="$OLDPWD/wgpu-cc" blood build --dev torca.main -o torca-bin
 ./torca-bin --version
-VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.x86_64.json LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a ./torca-bin --demo --screenshot "$OLDPWD/torca-demo.png"
+echo "--- ICDs available ---"; ls /usr/share/vulkan/icd.d/ || true
+echo "--- vulkaninfo summary ---"; vulkaninfo --summary 2>&1 | head -n 30 || true
+shot() { xvfb-run -a ./torca-bin --demo --screenshot "$OLDPWD/torca-demo.png"; }
+VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.x86_64.json LIBGL_ALWAYS_SOFTWARE=1 shot && exit 0 || true
+echo "--- retry with GL backend ---"
+WGPU_BACKEND=gl LIBGL_ALWAYS_SOFTWARE=1 shot && exit 0 || true
+echo "--- retry with default backend selection ---"
+LIBGL_ALWAYS_SOFTWARE=1 shot
