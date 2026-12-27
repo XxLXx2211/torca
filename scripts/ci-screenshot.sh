@@ -34,4 +34,4 @@ chmod +x wgpu-cc
 cd "$MONO"
 BLOOD_CC="$OLDPWD/wgpu-cc" blood build --dev torca.main -o torca-bin
 ./torca-bin --version
-xvfb-run -a ./torca-bin --demo --screenshot "$OLDPWD/torca-demo.png"
+VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.x86_64.json LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a ./torca-bin --demo --screenshot "$OLDPWD/torca-demo.png"
